@@ -1,0 +1,135 @@
+name: Build official libXray Android artifact
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-libxray-android.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: libxray-android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  XRAY_CORE_REV: cb0b20ee851d7fd68a903756b0c6ae3cd6486349
+  LIBXRAY_REV: 8c213f5d626af7df39b0878773c4fc960dbf28e4
+  ANDROID_API: "35"
+  ANDROID_BUILD_TOOLS: "35.0.0"
+  ANDROID_NDK_VERSION: "27.2.12479018"
+
+jobs:
+  build-libxray:
+    # GitHub-hosted ubuntu-24.04 is a genuine Linux x86_64 runner.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout application repository
+        uses: actions/checkout@v4
+
+      - name: Remove any untrusted or stale native source copies
+        shell: bash
+        run: rm -rf third_party/Xray-core third_party/libXray
+
+      - name: Checkout pinned official Xray-core
+        uses: actions/checkout@v4
+        with:
+          repository: XTLS/Xray-core
+          ref: ${{ env.XRAY_CORE_REV }}
+          path: third_party/Xray-core
+          fetch-depth: 1
+
+      - name: Checkout pinned official libXray
+        uses: actions/checkout@v4
+        with:
+          repository: XTLS/libXray
+          ref: ${{ env.LIBXRAY_REV }}
+          path: third_party/libXray
+          fetch-depth: 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Go 1.27.5
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-${ANDROID_API}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+
+      - name: Install and initialize gomobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          GOBIN="${GITHUB_WORKSPACE}/.ci-bin" go install golang.org/x/mobile/cmd/gomobile@latest
+          GOBIN="${GITHUB_WORKSPACE}/.ci-bin" go install golang.org/x/mobile/cmd/gobind@latest
+          export PATH="${GITHUB_WORKSPACE}/.ci-bin:${PATH}"
+          gomobile init
+          go version
+          gomobile version || true
+
+      - name: Verify official source revisions and licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C third_party/Xray-core rev-parse HEAD)" = "${XRAY_CORE_REV}"
+          test "$(git -C third_party/libXray rev-parse HEAD)" = "${LIBXRAY_REV}"
+          grep -q "Mozilla Public License" third_party/Xray-core/LICENSE
+          grep -q "MIT License" third_party/libXray/LICENSE
+          uname -m
+          git -C third_party/Xray-core rev-parse HEAD
+          git -C third_party/libXray rev-parse HEAD
+
+      - name: Run official libXray Android build
+        shell: bash
+        run: |
+          set -o pipefail
+          cd third_party/libXray
+          python3 build/main.py android 2>&1 | tee "${GITHUB_WORKSPACE}/libxray-build.log"
+
+      - name: Verify libXray Android artifacts and native ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd third_party/libXray
+          test -s libXray.aar
+          test -s libXray-sources.jar
+          unzip -t libXray.aar >/dev/null
+          unzip -t libXray-sources.jar >/dev/null
+          unzip -l libXray.aar | tee "${GITHUB_WORKSPACE}/libxray-aar-contents.txt"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            unzip -l libXray.aar | grep -q "jni/${abi}/"
+          done
+          sha256sum libXray.aar libXray-sources.jar | tee "${GITHUB_WORKSPACE}/libxray-sha256.txt"
+
+      - name: Upload verified build outputs and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: libxray-android-${{ github.sha }}
+          if-no-files-found: warn
+          path: |
+            third_party/libXray/libXray.aar
+            third_party/libXray/libXray-sources.jar
+            libxray-build.log
+            libxray-aar-contents.txt
+            libxray-sha256.txt

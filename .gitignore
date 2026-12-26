@@ -1,0 +1,22 @@
+# Android/Gradle generated files
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+
+# Local IDE and OS files
+.idea/
+*.iml
+.DS_Store
+
+# Embedded checkout metadata and generated native artifacts
+third_party/**/.git/
+third_party/**/libXray.aar
+third_party/**/libXray-sources.jar
+
+# Local CI outputs
+.ci-bin/
+libxray-build.log
+libxray-aar-contents.txt
+libxray-sha256.txt
