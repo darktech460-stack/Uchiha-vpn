@@ -20,3 +20,5 @@ third_party/**/libXray-sources.jar
 libxray-build.log
 libxray-aar-contents.txt
 libxray-sha256.txt
+.kotlin/
+third_party/
