@@ -19,18 +19,24 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,6 +61,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -99,169 +107,172 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun UchihaApp(preferences: Context) {
     var stage by remember { mutableStateOf(AppStage.Splash) }
-    var returningUser by remember { mutableStateOf(false) }
+    var welcomeCompleted by remember { mutableStateOf<Boolean?>(null) }
+    var splashFinished by remember { mutableStateOf(false) }
+    var completingWelcome by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        returningUser = preferences.appPreferences.data
+        welcomeCompleted = preferences.appPreferences.data
             .catch { error ->
                 if (error is IOException) emit(emptyPreferences()) else throw error
             }
             .first()[WelcomeCompleted] == true
     }
 
-    AnimatedContent(
-        targetState = stage,
-        transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(260)) },
-        label = "app_stage"
-    ) { currentStage ->
-        when (currentStage) {
-            AppStage.Splash -> UchihaSplashScreen {
-                stage = if (returningUser) AppStage.Home else AppStage.Welcome
-            }
-            AppStage.Welcome -> UchihaWelcomeScreen {
+    LaunchedEffect(splashFinished, welcomeCompleted) {
+        val savedStatus = welcomeCompleted
+        if (splashFinished && savedStatus != null && stage == AppStage.Splash) {
+            stage = if (savedStatus) AppStage.Home else AppStage.Welcome
+        }
+    }
+
+    when (stage) {
+        AppStage.Splash -> UchihaSplashScreen { splashFinished = true }
+        AppStage.Welcome -> UchihaWelcomeScreen {
+            if (!completingWelcome) {
+                completingWelcome = true
                 scope.launch {
                     preferences.appPreferences.edit { it[WelcomeCompleted] = true }
                     stage = AppStage.Home
                 }
             }
-            AppStage.Home -> UchihaHomeDestination()
         }
+        AppStage.Home -> UchihaHomeDestination()
     }
 }
 
 @Composable
 private fun UchihaSplashScreen(onFinished: () -> Unit) {
-    val opening = remember { Animatable(0f) }
-    val infinite = rememberInfiniteTransition(label = "splash_motion")
-    val particlePhase by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "particle_phase")
-    val glowPulse by infinite.animateFloat(0.72f, 1f, infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow_pulse")
-    val loaderPhase by infinite.animateFloat(-1f, 1f, infiniteRepeatable(tween(1250, easing = FastOutSlowInEasing)), label = "loader_phase")
-
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(220)
-        opening.animateTo(1f, tween(1600, easing = FastOutSlowInEasing))
-        kotlinx.coroutines.delay(380)
         onFinished()
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) { drawAtmosphere(particlePhase) }
-        Column(Modifier.align(Alignment.Center).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Canvas(Modifier.width(248.dp).height(190.dp).alpha(opening.value)) { drawAwakenedEye(opening.value, glowPulse) }
-            Spacer(Modifier.height(10.dp))
-            Text("UCHIHA VPN", color = Color.White.copy(alpha = opening.value), fontSize = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.30.em)
-            Spacer(Modifier.height(9.dp))
-            Text("AWAKEN THE CONNECTION", color = Mist.copy(alpha = opening.value * 0.72f), fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.28.em)
-        }
-        Canvas(Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp).width(148.dp).height(3.dp)) { drawLoadingTrack(loaderPhase) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Image(
+            painter = painterResource(id = R.drawable.uchiha_splash_reference),
+            contentDescription = "UCHIHA VPN splash screen",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
     }
 }
 
 @Composable
 private fun UchihaWelcomeScreen(onLetsGo: () -> Unit) {
-    val infinite = rememberInfiniteTransition(label = "welcome_motion")
-    val moonPulse by infinite.animateFloat(0.86f, 1f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "moon_pulse")
-    val particles by infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(15000, easing = LinearEasing)), label = "welcome_particles")
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Image(
+            painter = painterResource(id = R.drawable.uchiha_welcome_reference),
+            contentDescription = "Welcome to UCHIHA VPN",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds
+        )
 
-    Box(Modifier.fillMaxSize().background(Void)) {
-        Canvas(Modifier.fillMaxSize()) { drawWelcomeAtmosphere(particles, moonPulse) }
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 44.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("WELCOME", color = Crimson.copy(alpha = .78f), fontSize = 10.sp, letterSpacing = .42.em)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Canvas(Modifier.width(286.dp).height(246.dp)) { drawAnimeGuardian(moonPulse) }
-                Spacer(Modifier.height(18.dp))
-                Text("WELCOME TO\nUCHIHA VPN", color = Color.White, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, letterSpacing = .04.em)
-                Spacer(Modifier.height(12.dp))
-                Text("SECURE. FAST. UNLIMITED.", color = Crimson, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .25.em, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(16.dp))
-                Text("Awaken the power of a private connection.", color = Mist.copy(alpha = .78f), fontSize = 14.sp, textAlign = TextAlign.Center)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF9B0E2A), Crimson, Color(0xFF9B0E2A))).let { it }).clickable { onLetsGo() }, contentAlignment = Alignment.Center) {
-                    Text("LET'S GO", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = .28.em)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("YOUR CONNECTION. AWAKENED.", color = Color.White.copy(alpha = .28f), fontSize = 9.sp, letterSpacing = .18.em)
-            }
-        }
+        // Transparent hit areas preserve the real app actions without altering the supplied artwork.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 8.dp, end = 6.dp)
+                .width(96.dp)
+                .height(72.dp)
+                .clickable { onLetsGo() }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 38.dp, end = 38.dp, bottom = 112.dp)
+                .fillMaxWidth()
+                .height(96.dp)
+                .clickable { onLetsGo() }
+        )
     }
 }
 
 @Composable
 private fun UchihaHomeDestination() {
     var selectedTab by remember { mutableStateOf(0) }
-    val infinite = rememberInfiniteTransition(label = "home_motion")
-    val moonPulse by infinite.animateFloat(.84f, 1f, infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "home_moon")
 
-    Box(Modifier.fillMaxSize().background(Void)) {
-        Canvas(Modifier.fillMaxSize()) { drawHomeAtmosphere(moonPulse) }
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Canvas(Modifier.width(25.dp).height(25.dp)) { drawMenuIcon() }
-                Text("UCHIHA VPN", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .18.em)
-                Canvas(Modifier.width(25.dp).height(25.dp)) { drawBellIcon() }
-            }
-            Spacer(Modifier.height(15.dp))
-            Text("PRIVATE CONNECTION", color = Crimson.copy(alpha = .8f), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .24.em)
-            Spacer(Modifier.height(4.dp))
-            Text("Your connection is waiting to awaken.", color = Mist.copy(alpha = .7f), fontSize = 13.sp)
-            Spacer(Modifier.height(8.dp))
-            Canvas(Modifier.fillMaxWidth().height(188.dp)) { drawHomeGuardian(moonPulse) }
-            Spacer(Modifier.height(2.dp))
-            Box(
-                modifier = Modifier.align(Alignment.CenterHorizontally).width(190.dp).height(190.dp)
-                    .clip(RoundedCornerShape(95.dp))
-                    .background(Brush.radialGradient(listOf(Color(0xFFEF2946), Color(0xFF940D28), Color(0xFF320612))))
-                    .clickable(enabled = false) { },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("DISCONNECTED", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .13.em)
-                    Spacer(Modifier.height(8.dp))
-                    Text("CONNECT", color = Color.White.copy(alpha = .7f), fontSize = 10.sp, letterSpacing = .25.em)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Image(
+            painter = painterResource(id = R.drawable.uchiha_home_reference),
+            contentDescription = "UCHIHA VPN Home",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds
+        )
+
+        // Invisible hit regions keep the reference artwork unchanged while preserving real app controls.
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-92).dp)
+                .fillMaxWidth(.52f)
+                .aspectRatio(1f)
+                .clickable(enabled = false) { }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 18.dp, end = 18.dp, bottom = 4.dp)
+                .fillMaxWidth()
+                .height(92.dp)
+        ) {
+            Row(Modifier.fillMaxSize()) {
+                repeat(4) { index ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clickable { selectedTab = index }
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            ApprovalCard()
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatusCard(Modifier.weight(1f), title = "SERVER STATUS", value = "UNAVAILABLE", detail = "Awaiting approval")
-                StatusCard(Modifier.weight(1f), title = "DATA USAGE", value = "—", detail = "No active session")
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatusCard(Modifier.weight(1f), title = "DOWNLOAD", value = "—", detail = "Not connected")
-                StatusCard(Modifier.weight(1f), title = "UPLOAD", value = "—", detail = "Not connected")
-            }
-            Spacer(Modifier.weight(1f))
-            HomeBottomNavigation(selectedTab) { selectedTab = it }
         }
     }
 }
 
 @Composable
 private fun ApprovalCard() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF111113).copy(alpha = .94f)).padding(16.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, Crimson.copy(alpha = .48f), RoundedCornerShape(22.dp)).background(Color(0xFF111113).copy(alpha = .96f)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("✓", color = Crimson, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("ACTIVE CONFIGURATION", color = Mist.copy(alpha = .62f), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .16.em)
-            Text("PENDING", color = Crimson, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .12.em)
         }
-        Spacer(Modifier.height(12.dp))
-        Text("WAITING FOR ADMIN APPROVAL", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .04.em)
-        Spacer(Modifier.height(6.dp))
-        Text("Connection becomes available after an administrator publishes a configuration.", color = Mist.copy(alpha = .56f), fontSize = 11.sp, lineHeight = 15.sp)
+        Spacer(Modifier.height(5.dp))
+        Text("WAITING FOR ADMIN APPROVAL", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text("You’ll be notified once approved.", color = Mist.copy(alpha = .62f), fontSize = 11.sp)
+        }
+        Text("◷\nPENDING", color = Color(0xFFFFB229), fontSize = 10.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun StatusCard(modifier: Modifier, title: String, value: String, detail: String) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF0D0D0F).copy(alpha = .92f)).padding(13.dp)) {
-        Text(title, color = Mist.copy(alpha = .5f), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .12.em)
+private fun ServerCard() {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, Crimson.copy(alpha = .52f), RoundedCornerShape(22.dp)).background(Charcoal.copy(alpha = .82f)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(42.dp).height(42.dp).clip(RoundedCornerShape(13.dp)).background(Crimson.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+            Text("◉", color = Crimson, fontSize = 23.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("SERVER", color = Mist.copy(alpha = .5f), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .18.em)
+            Spacer(Modifier.height(4.dp))
+            Text("SERVER NOT PUBLISHED", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(3.dp))
+            Text("VLESS + TLS  •  UNAVAILABLE", color = Mist.copy(alpha = .58f), fontSize = 10.sp)
+        }
+        Text("›", color = Color.White, fontSize = 28.sp)
+    }
+}
+
+@Composable
+private fun StatusCard(modifier: Modifier, title: String, value: String, detail: String, icon: String) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF0D0D0F).copy(alpha = .94f)).padding(13.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Mist.copy(alpha = .5f), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .12.em)
+            Text(icon, color = Crimson.copy(alpha = .82f), fontSize = 18.sp)
+        }
         Spacer(Modifier.height(9.dp))
         Text(value, color = if (value == "—") Mist.copy(alpha = .42f) else Crimson, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .04.em)
         Spacer(Modifier.height(4.dp))
@@ -303,6 +314,56 @@ private fun DrawScope.drawHomeGuardian(pulse: Float) {
     drawCircle(Color(0xFF190407), 10f, Offset(c.x + 18f, c.y + 2f))
     drawCircle(Color(0xFFFF304B), 5f, Offset(c.x - 18f, c.y + 2f))
     drawCircle(Color(0xFFFF304B), 5f, Offset(c.x + 18f, c.y + 2f))
+}
+
+private fun DrawScope.drawReferenceHero(pulse: Float) {
+    val moon = Offset(size.width * .73f, size.height * .43f)
+    drawCircle(brush = Brush.radialGradient(listOf(Color(0xFFFF1D38).copy(alpha = .78f * pulse), Color(0xFF8F071C).copy(alpha = .48f), Color.Transparent)), radius = size.height * .46f, center = moon)
+    drawCircle(Color(0xFF650615).copy(alpha = .42f), size.height * .34f, moon)
+    repeat(16) { index ->
+        val angle = index * .74f
+        val radius = size.height * (.20f + (index % 4) * .04f)
+        drawCircle(Color(0xFFFF5462).copy(alpha = .12f), 1.4f + index % 3, Offset(moon.x + cos(angle) * radius, moon.y + sin(angle) * radius))
+    }
+    val shoulder = Path().apply {
+        moveTo(size.width * .47f, size.height)
+        cubicTo(size.width * .48f, size.height * .63f, size.width * .60f, size.height * .44f, size.width * .78f, size.height * .47f)
+        cubicTo(size.width * .92f, size.height * .52f, size.width * .96f, size.height * .78f, size.width, size.height)
+        close()
+    }
+    drawPath(shoulder, color = Color(0xFF070609))
+    drawPath(Path().apply {
+        moveTo(size.width * .58f, size.height * .48f)
+        cubicTo(size.width * .63f, size.height * .20f, size.width * .82f, size.height * .18f, size.width * .85f, size.height * .50f)
+        cubicTo(size.width * .76f, size.height * .37f, size.width * .66f, size.height * .38f, size.width * .58f, size.height * .48f)
+        close()
+    }, color = Color(0xFF111014))
+    drawCircle(Color(0xFFFF304B).copy(alpha = .86f), 3f, Offset(size.width * .72f, size.height * .38f))
+    drawCircle(Color(0xFFFF304B).copy(alpha = .62f), 2.2f, Offset(size.width * .78f, size.height * .39f))
+    drawLine(Crimson.copy(alpha = .44f), Offset(size.width * .04f, size.height * .75f), Offset(size.width * .28f, size.height * .66f), 2f, StrokeCap.Round)
+    drawLine(Crimson.copy(alpha = .28f), Offset(size.width * .03f, size.height * .79f), Offset(size.width * .22f, size.height * .73f), 1.2f, StrokeCap.Round)
+}
+
+private fun DrawScope.drawUchihaCrest() {
+    drawArc(Crimson, 180f, 180f, true, topLeft = Offset(size.width * .10f, size.height * .04f), size = Size(size.width * .80f, size.height * .58f))
+    drawPath(Path().apply {
+        moveTo(size.width * .27f, size.height * .48f)
+        lineTo(size.width * .73f, size.height * .48f)
+        lineTo(size.width * .62f, size.height * .82f)
+        cubicTo(size.width * .50f, size.height * .98f, size.width * .38f, size.height * .98f, size.width * .27f, size.height * .82f)
+        close()
+    }, color = Mist)
+}
+
+private fun DrawScope.drawSettingsIcon() {
+    drawCircle(Mist, size.minDimension * .28f, Offset(size.width / 2f, size.height / 2f), style = Stroke(width = 2f))
+    repeat(8) { index ->
+        val angle = index * .785f
+        val inner = Offset(size.width / 2f + cos(angle) * size.minDimension * .29f, size.height / 2f + sin(angle) * size.minDimension * .29f)
+        val outer = Offset(size.width / 2f + cos(angle) * size.minDimension * .43f, size.height / 2f + sin(angle) * size.minDimension * .43f)
+        drawLine(Mist, inner, outer, 2f, StrokeCap.Round)
+    }
+    drawCircle(Mist, size.minDimension * .08f, Offset(size.width / 2f, size.height / 2f))
 }
 
 private fun DrawScope.drawMenuIcon() {
