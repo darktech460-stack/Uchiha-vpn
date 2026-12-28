@@ -64,6 +64,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # v3 defaults to the removed SDK package "tools"; install only the supported package.
+          packages: platform-tools
 
       - name: Install Android SDK and NDK packages
         shell: bash
