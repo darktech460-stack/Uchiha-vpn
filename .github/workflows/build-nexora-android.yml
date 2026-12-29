@@ -40,12 +40,23 @@ jobs:
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
       - name: Verify release APK and ABI payloads
         run: |
-          set -euo pipefail
-          test -s app/build/outputs/apk/release/app-release.apk
-          unzip -Z1 app/build/outputs/apk/release/app-release.apk | tee apk-contents.txt
-          grep -E '^lib/arm64-v8a/.+\.so$' apk-contents.txt
-          grep -E '^lib/armeabi-v7a/.+\.so$' apk-contents.txt
-          ! grep -q 'app-debug' apk-contents.txt
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk = Path("app/build/outputs/apk/release/app-release.apk")
+          assert apk.is_file() and apk.stat().st_size > 0, "release APK is missing or empty"
+          with zipfile.ZipFile(apk) as z:
+              names = z.namelist()
+          arm64 = [n for n in names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+          arm32 = [n for n in names if n.startswith("lib/armeabi-v7a/") and n.endswith(".so")]
+          print("APK:", apk, "bytes:", apk.stat().st_size)
+          print("ARM64 native files:", arm64)
+          print("ARM32 native files:", arm32)
+          assert arm64, "ARM64 native library is missing from universal release APK"
+          assert arm32, "ARM32 native library is missing from universal release APK"
+          assert not any("app-debug" in n for n in names), "debug artifact name leaked into release APK"
+          PY
+
       - name: Upload Nexora release APK
         uses: actions/upload-artifact@v4
         with:
