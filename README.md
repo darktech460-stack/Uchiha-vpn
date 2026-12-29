@@ -1,22 +1,32 @@
-# UCHIHA VPN — Batch 1
+# Nexora VPN
 
-This project contains only the UCHIHA VPN launch experience: a native Kotlin + Jetpack Compose splash screen with an original eye mark, restrained crimson atmosphere, awakening animation, brand lockup, and indeterminate loading indicator.
+Nexora VPN is a native Android VPN client using the official Xray/libXray engine. It is not a website. The application includes a branded loading experience, organization approval flow, secure configuration import, Android VPN permission handling, real Xray tunnel startup, Home, Usage, and Settings screens, and foreground connection status.
 
-## Scope boundary
+## Current product flow
 
-- No VPN engine, connection state, backend, permissions, registration, login, or post-splash screen is included.
-- `LaunchedEffect` in `UchihaSplashScreen` is the intentional initialization boundary for later batches. It exposes no fake percentage and does not claim a connected state.
-- The visual animation uses Compose `Canvas`, deterministic low-volume particles, and hardware-friendly property animation rather than a large asset or continuous high-volume particle system.
+Open Nexora VPN → load organization settings → request access → wait for approval → import an administrator-issued Xray JSON configuration → grant Android VPN permission → connect through Xray-core.
 
-## Build and run
+The admin dashboard is intentionally not part of this version. An approved configuration can currently be delivered as a secure JSON file. The app refuses to claim a connection without a supplied configuration and reports real engine failures to the UI.
 
-Open this directory in Android Studio with an Android SDK installed, then run the `app` configuration on an API 26+ device or emulator.
+## Supported Android ABIs
 
-Command-line equivalent:
+The release is configured for both ARM64 and ARM32 Android phones:
+
+- `arm64-v8a`
+- `armeabi-v7a`
+
+The bundled `app/libs/libXray.aar` contains native libraries for both ABIs.
+
+## Build
+
+Open the project in Android Studio with Android SDK 35, Android NDK 27.2.12479018, and JDK 17+. The release artifact is produced with:
 
 ```bash
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease
 ```
 
-The current Manus sandbox has Java but does not have the Android SDK, Gradle, emulator, or ADB installed, so build/run verification must be completed in Android Studio or another Android-equipped environment.
+The output is `app/build/outputs/apk/release/app-release.apk`. A signed Play Store bundle requires the owner’s release keystore and signing credentials, which must not be committed to the repository.
+
+## Live VPN requirement
+
+A real connection test requires a reachable Xray server and an administrator-issued configuration with valid credentials, routing, and TLS/REALITY settings. No server credentials are stored in this public repository.
