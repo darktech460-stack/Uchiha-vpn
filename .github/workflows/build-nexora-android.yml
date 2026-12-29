@@ -46,9 +46,11 @@ jobs:
           keytool -genkeypair -v -keystore nexora-ci-signing.jks -storepass nexora-ci -keypass nexora-ci \
             -alias nexora -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Nexora VPN, OU=Mobile, O=Nexora, L=NA, ST=NA, C=ZA"
-          apksigner sign --ks nexora-ci-signing.jks --ks-pass pass:nexora-ci \
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" sign --ks nexora-ci-signing.jks --ks-pass pass:nexora-ci \
             --key-pass pass:nexora-ci --out nexora-vpn-arm32-arm64-release.apk "$unsigned"
-          apksigner verify --verbose nexora-vpn-arm32-arm64-release.apk
+          "$APKSIGNER" verify --verbose nexora-vpn-arm32-arm64-release.apk
 
       - name: Verify release APK and ABI payloads
         run: |
