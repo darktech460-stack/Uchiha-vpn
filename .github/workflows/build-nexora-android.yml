@@ -38,15 +38,25 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
       - name: Assemble production release
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+      - name: Sign installable Nexora release APK
+        run: |
+          set -euo pipefail
+          unsigned=$(find app/build/outputs/apk/release -maxdepth 1 -name "*-unsigned.apk" -print -quit)
+          test -n "$unsigned"
+          keytool -genkeypair -v -keystore nexora-ci-signing.jks -storepass nexora-ci -keypass nexora-ci \
+            -alias nexora -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Nexora VPN, OU=Mobile, O=Nexora, L=NA, ST=NA, C=ZA"
+          apksigner sign --ks nexora-ci-signing.jks --ks-pass pass:nexora-ci \
+            --key-pass pass:nexora-ci --out nexora-vpn-arm32-arm64-release.apk "$unsigned"
+          apksigner verify --verbose nexora-vpn-arm32-arm64-release.apk
+
       - name: Verify release APK and ABI payloads
         run: |
           python3 - <<'PY'
           import zipfile
           from pathlib import Path
-          outputs = sorted(Path("app/build/outputs/apk/release").glob("*.apk"))
-          assert outputs, "release APK is missing"
-          apk = outputs[0]
-          assert apk.stat().st_size > 0, "release APK is empty"
+          apk = Path("nexora-vpn-arm32-arm64-release.apk")
+          assert apk.is_file() and apk.stat().st_size > 0, "signed release APK is missing or empty"
           with zipfile.ZipFile(apk) as z:
               names = z.namelist()
           arm64 = [n for n in names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
@@ -63,4 +73,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nexora-vpn-arm32-arm64-release
-          path: app/build/outputs/apk/release/*.apk
+          path: nexora-vpn-arm32-arm64-release.apk
