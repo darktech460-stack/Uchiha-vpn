@@ -8,10 +8,8 @@ import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +60,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.io.IOException
 import com.uchihavpn.engine.XrayVpnService
 
 private val Context.preferences by preferencesDataStore(name = "nexora_preferences")
@@ -113,24 +110,7 @@ private fun NexoraApp() {
     var connection by remember { mutableStateOf(ConnectionState.Disconnected) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val importConfig = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: throw IOException("Unable to read the selected configuration")
-            }.onSuccess { imported ->
-                if (imported.isBlank()) {
-                    errorMessage = "The selected configuration is empty."
-                } else {
-                    config = imported
-                    requested = true
-                    errorMessage = null
-                    scope.launch { context.preferences.edit { prefs -> prefs[ConfigKey] = imported; prefs[RequestedKey] = true } }
-                    screen = Screen.Home
-                }
-            }.onFailure { errorMessage = it.message ?: "Configuration import failed." }
-        }
-    }
+
 
     LaunchedEffect(Unit) {
         val prefs = context.preferences.data.first()
@@ -166,10 +146,9 @@ private fun NexoraApp() {
                     requested = true
                     scope.launch { context.preferences.edit { it[RequestedKey] = true } }
                     screen = Screen.Pending
-                },
-                onImport = { importConfig.launch("application/json") }
+                }
             )
-            Screen.Pending -> PendingScreen(onImport = { importConfig.launch("application/json") }, onBack = { screen = Screen.Welcome })
+            Screen.Pending -> PendingScreen(onBack = { screen = Screen.Welcome })
             Screen.Home -> HomeScreen(
                 connection = connection,
                 hasConfig = config != null,
@@ -200,7 +179,6 @@ private fun NexoraApp() {
                 autoConnect = autoConnect,
                 hasConfig = config != null,
                 onAutoConnect = { enabled -> autoConnect = enabled; scope.launch { context.preferences.edit { it[AutoConnectKey] = enabled } } },
-                onImport = { importConfig.launch("application/json") },
                 onHome = { screen = Screen.Home },
                 onUsage = { screen = Screen.Usage }
             )
@@ -222,7 +200,7 @@ private fun NexoraApp() {
     }
 }
 
-@Composable private fun WelcomeScreen(onRequest: () -> Unit, onImport: () -> Unit) {
+@Composable private fun WelcomeScreen(onRequest: () -> Unit) {
     PageScaffold(title = "Welcome to Nexora VPN", subtitle = "Secure access managed by your organization") {
         ShieldMark(Modifier.size(116.dp).align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(28.dp))
@@ -233,12 +211,10 @@ private fun NexoraApp() {
         Feature("No manual server setup required")
         Spacer(Modifier.height(28.dp))
         Button(onClick = onRequest, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Navy)) { Text("Request access", fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Import approved configuration", color = TextPrimary) }
     }
 }
 
-@Composable private fun PendingScreen(onImport: () -> Unit, onBack: () -> Unit) {
+@Composable private fun PendingScreen(onBack: () -> Unit) {
     PageScaffold(title = "Waiting for approval", subtitle = "Your request is being reviewed") {
         Spacer(Modifier.height(34.dp))
         Box(Modifier.size(124.dp).align(Alignment.CenterHorizontally).clip(CircleShape).background(Amber.copy(alpha = .16f)), contentAlignment = Alignment.Center) { Text("◷", color = Amber, fontSize = 64.sp) }
@@ -248,9 +224,7 @@ private fun NexoraApp() {
         Text("An administrator must approve your access and supply the Nexora VPN configuration before you can connect.", color = TextMuted, fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
         StatusCard("Request sent", "Approval pending", Amber)
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Import approved configuration", color = TextPrimary) }
-        Text("For testing, an administrator can provide a secure Xray JSON file.", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
+        Text("Your administrator will securely provide the configuration after approval.", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
         Spacer(Modifier.height(10.dp)); Text("Back", color = Cyan, modifier = Modifier.align(Alignment.CenterHorizontally).clickable { onBack() }.padding(12.dp))
     }
 }
@@ -282,14 +256,14 @@ private fun NexoraApp() {
     }
 }
 
-@Composable private fun SettingsScreen(autoConnect: Boolean, hasConfig: Boolean, onAutoConnect: (Boolean) -> Unit, onImport: () -> Unit, onHome: () -> Unit, onUsage: () -> Unit) {
+@Composable private fun SettingsScreen(autoConnect: Boolean, hasConfig: Boolean, onAutoConnect: (Boolean) -> Unit, onHome: () -> Unit, onUsage: () -> Unit) {
     PageScaffold(title = "Settings", subtitle = "Nexora VPN preferences") {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(18.dp)) { Text("Owami Mthethwa", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("Organization managed", color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) } }
         Spacer(Modifier.height(16.dp)); SettingRow("Configuration", if (hasConfig) "Approved configuration loaded" else "Waiting for admin approval")
         SettingRow("Auto-connect on approved networks", "Connect automatically when allowed") { Switch(checked = autoConnect, onCheckedChange = onAutoConnect) }
         SettingRow("Notifications", "Connection and approval updates")
         SettingRow("Security and privacy", "Protection preferences")
-        Spacer(Modifier.height(12.dp)); OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Import approved configuration", color = TextPrimary) }
+        Spacer(Modifier.height(12.dp)); Text("VPN configuration is supplied and managed by your administrator.", color = TextMuted, fontSize = 12.sp)
         Spacer(Modifier.weight(1f)); BottomNav(2, onHome = onHome, onUsage = onUsage, onSettings = {})
     }
 }

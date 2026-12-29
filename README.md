@@ -4,9 +4,9 @@ Nexora VPN is a native Android VPN client using the official Xray/libXray engine
 
 ## Current product flow
 
-Open Nexora VPN → load organization settings → request access → wait for approval → import an administrator-issued Xray JSON configuration → grant Android VPN permission → connect through Xray-core.
+Open Nexora VPN → load organization settings → request access → wait for approval → receive administrator-controlled configuration → grant Android VPN permission → connect through Xray-core.
 
-The admin dashboard is intentionally not part of this version. An approved configuration can currently be delivered as a secure JSON file. The app refuses to claim a connection without a supplied configuration and reports real engine failures to the UI.
+The admin dashboard is intentionally not part of this version. Users cannot create, edit, import, or choose VPN configuration files. Configuration is reserved for an administrator-controlled delivery mechanism that will be connected in the next backend phase. The app refuses to claim a connection without an approved configuration and reports real engine failures to the UI.
 
 ## Supported Android ABIs
 
