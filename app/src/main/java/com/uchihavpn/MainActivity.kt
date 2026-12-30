@@ -25,10 +25,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,8 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -64,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -86,17 +84,17 @@ private val ProvisionTokenKey = stringPreferencesKey("provision_token")
 private val PlanNameKey = stringPreferencesKey("plan_name")
 private val AssignmentExpiryKey = stringPreferencesKey("assignment_expiry")
 
-private val Navy = Color(0xFF071225)
-private val SurfaceNavy = Color(0xFF0B1830)
-private val Panel = Color(0xFF122442)
-private val PanelRaised = Color(0xFF162B4D)
-private val Cyan = Color(0xFF59E1FF)
-private val Violet = Color(0xFF9A82FF)
-private val Green = Color(0xFF4DDB9A)
-private val Amber = Color(0xFFFFC857)
-private val Rose = Color(0xFFFF7185)
-private val TextPrimary = Color(0xFFF5F8FF)
-private val TextMuted = Color(0xFF9BAAC4)
+private val Ink = Color(0xFF06111F)
+private val InkSoft = Color(0xFF0A1A2E)
+private val CardBlue = Color(0xFF102943)
+private val CardBlue2 = Color(0xFF153452)
+private val Electric = Color(0xFF62E7F5)
+private val Purple = Color(0xFF9C7BFF)
+private val Lime = Color(0xFFB7E66A)
+private val Gold = Color(0xFFFFCA68)
+private val Red = Color(0xFFFF7586)
+private val White = Color(0xFFF5F8FC)
+private val Muted = Color(0xFF91A5BC)
 
 private enum class Screen { Loading, Welcome, Pending, Home, Usage, Settings }
 private enum class ConnectionState { Disconnected, Connecting, Connected, Failed }
@@ -175,13 +173,13 @@ private fun NexoraApp() {
         val prefs = context.preferences.data.first()
         config = prefs[ConfigKey]
         requested = prefs[RequestedKey] == true
-        deviceId = prefs[DeviceIdKey] ?: UUID.randomUUID().toString().also { id -> context.preferences.edit { it[DeviceIdKey] = id } }
+        deviceId = prefs[DeviceIdKey] ?: UUID.randomUUID().toString().also { id -> scope.launch { context.preferences.edit { it[DeviceIdKey] = id } } }
         provisionToken = prefs[ProvisionTokenKey]
         planName = prefs[PlanNameKey]
         assignmentExpiry = prefs[AssignmentExpiryKey]
         autoConnect = prefs[AutoConnectKey] == true
         provisionToken?.let { token -> NexoraApi.provision(token).onSuccess(::applyProvision) }
-        delay(700)
+        delay(650)
         screen = when {
             config != null -> Screen.Home
             requested -> Screen.Pending
@@ -214,479 +212,257 @@ private fun NexoraApp() {
         ContextCompat.registerReceiver(context, receiver, IntentFilter(XrayVpnService.ACTION_STATUS), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Navy) {
+    Surface(Modifier.fillMaxSize(), color = Ink) {
         when (screen) {
             Screen.Loading -> LoadingScreen()
-            Screen.Welcome -> WelcomeScreen(
-                deviceId = deviceId,
-                paymentProvider = paymentProvider,
-                voucherCode = voucherCode,
-                onPaymentProvider = { paymentProvider = it },
-                onVoucherCode = { voucherCode = it },
-                busy = requestInProgress,
-                errorMessage = errorMessage,
-                onRequest = {
-                    deviceId?.let { id ->
-                        if (voucherCode.isBlank()) {
-                            errorMessage = "Enter your voucher code before submitting."
-                            return@let
-                        }
-                        requestInProgress = true
-                        errorMessage = null
-                        scope.launch {
-                            NexoraApi.requestAccess(id, "Android device", paymentProvider, voucherCode).onSuccess { state ->
-                                requested = true
-                                provisionToken = state.token
-                                context.preferences.edit { prefs ->
-                                    prefs[RequestedKey] = true
-                                    state.token?.let { prefs[ProvisionTokenKey] = it }
-                                }
-                                screen = Screen.Pending
-                            }.onFailure { errorMessage = it.message ?: "Unable to contact Nexora." }
-                            requestInProgress = false
-                        }
+            Screen.Welcome -> WelcomeScreen(deviceId, paymentProvider, voucherCode, { paymentProvider = it }, { voucherCode = it }, requestInProgress, errorMessage) {
+                deviceId?.let { id ->
+                    if (voucherCode.isBlank()) { errorMessage = "Enter your voucher code before submitting."; return@let }
+                    requestInProgress = true
+                    errorMessage = null
+                    scope.launch {
+                        NexoraApi.requestAccess(id, "Android device", paymentProvider, voucherCode).onSuccess { state ->
+                            requested = true
+                            provisionToken = state.token
+                            context.preferences.edit { prefs ->
+                                prefs[RequestedKey] = true
+                                state.token?.let { prefs[ProvisionTokenKey] = it }
+                            }
+                            screen = Screen.Pending
+                        }.onFailure { errorMessage = it.message ?: "Unable to contact Nexora." }
+                        requestInProgress = false
                     }
                 }
-            )
-            Screen.Pending -> PendingScreen(planName = planName, errorMessage = errorMessage, onBack = { screen = Screen.Welcome })
-            Screen.Home -> HomeScreen(
-                connection = connection,
-                hasConfig = config != null,
-                errorMessage = errorMessage,
-                onlineUsers = onlineUsers,
-                loadPercent = loadPercent,
-                latencyMs = latencyMs,
-                networkStatus = networkStatus,
-                serverName = serverName,
-                planName = planName,
-                assignmentExpiry = assignmentExpiry,
+            }
+            Screen.Pending -> PendingScreen(planName, errorMessage) { screen = Screen.Welcome }
+            Screen.Home -> HomeScreen(connection, config != null, errorMessage, onlineUsers, loadPercent, latencyMs, networkStatus, serverName, planName, assignmentExpiry,
                 onConnect = {
                     val raw = config
-                    if (raw.isNullOrBlank()) {
-                        errorMessage = "Nexora is waiting for an approved configuration."
-                    } else {
-                        activity?.requestVpnPermission { granted ->
-                            if (granted) {
-                                errorMessage = null
-                                connection = ConnectionState.Connecting
-                                ContextCompat.startForegroundService(context, XrayVpnService.startIntent(context, raw))
-                            } else errorMessage = "VPN permission is required to protect your traffic."
-                        }
+                    if (raw.isNullOrBlank()) errorMessage = "Nexora is waiting for an approved configuration."
+                    else activity?.requestVpnPermission { granted ->
+                        if (granted) { errorMessage = null; connection = ConnectionState.Connecting; ContextCompat.startForegroundService(context, XrayVpnService.startIntent(context, raw)) }
+                        else errorMessage = "VPN permission is required to protect your traffic."
                     }
                 },
-                onDisconnect = {
-                    context.startService(XrayVpnService.stopIntent(context))
-                    connection = ConnectionState.Disconnected
-                },
-                onUsage = { screen = Screen.Usage },
-                onSettings = { screen = Screen.Settings }
-            )
-            Screen.Usage -> UsageScreen(onHome = { screen = Screen.Home }, onSettings = { screen = Screen.Settings })
-            Screen.Settings -> SettingsScreen(
-                autoConnect = autoConnect,
-                hasConfig = config != null,
-                deviceId = deviceId,
-                onAutoConnect = { enabled -> autoConnect = enabled; scope.launch { context.preferences.edit { it[AutoConnectKey] = enabled } } },
-                onHome = { screen = Screen.Home },
-                onUsage = { screen = Screen.Usage }
-            )
+                onDisconnect = { context.startService(XrayVpnService.stopIntent(context)); connection = ConnectionState.Disconnected },
+                onUsage = { screen = Screen.Usage }, onSettings = { screen = Screen.Settings })
+            Screen.Usage -> UsageScreen({ screen = Screen.Home }, { screen = Screen.Settings })
+            Screen.Settings -> SettingsScreen(autoConnect, config != null, deviceId, { enabled -> autoConnect = enabled; scope.launch { context.preferences.edit { it[AutoConnectKey] = enabled } } }, { screen = Screen.Home }, { screen = Screen.Usage })
         }
     }
 }
 
 @Composable
 private fun LoadingScreen() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink))), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            ShieldMark(Modifier.size(104.dp))
-            Spacer(Modifier.height(24.dp))
-            BrandWordmark()
-            Spacer(Modifier.height(12.dp))
-            Text("Preparing your private network", color = TextMuted, fontSize = 14.sp)
-            Spacer(Modifier.height(18.dp))
-            Text("SECURE CONTROL PLANE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+            BrandIcon(92.dp)
+            Spacer(Modifier.height(22.dp))
+            Text("NEXORA", color = White, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+            Text("PRIVATE NETWORK", color = Electric, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.2.sp, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(26.dp))
+            Text("Preparing your secure space", color = Muted, fontSize = 13.sp)
         }
     }
 }
 
 @Composable
-private fun WelcomeScreen(
-    deviceId: String?,
-    paymentProvider: String,
-    voucherCode: String,
-    onPaymentProvider: (String) -> Unit,
-    onVoucherCode: (String) -> Unit,
-    busy: Boolean,
-    errorMessage: String?,
-    onRequest: () -> Unit,
-) {
-    PageScaffold {
-        BrandHeader(showNotification = false)
-        Spacer(Modifier.height(28.dp))
-        Text("Your private network,\nmanaged by Nexora.", color = TextPrimary, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.Bold)
-        Text("Secure access without manual server setup.", color = TextMuted, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
-        Spacer(Modifier.height(24.dp))
-        FeatureCard("ADMIN CONTROLLED", "Your configuration is supplied and assigned by Nexora.", Cyan)
-        FeatureCard("WAIT FOR APPROVAL", "An administrator reviews your device before access is enabled.", Violet)
-        Spacer(Modifier.height(20.dp))
-        SectionLabel("PAYMENT FOR ACCESS")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 9.dp)) {
-            ProviderButton("1Voucher", paymentProvider == "onevoucher", Modifier.weight(1f)) { onPaymentProvider("onevoucher") }
-            ProviderButton("OTT Voucher", paymentProvider == "ott", Modifier.weight(1f)) { onPaymentProvider("ott") }
+private fun WelcomeScreen(deviceId: String?, paymentProvider: String, voucherCode: String, onProvider: (String) -> Unit, onVoucher: (String) -> Unit, busy: Boolean, error: String?, onRequest: () -> Unit) {
+    AppShell {
+        BrandHeader("WELCOME")
+        Spacer(Modifier.height(26.dp))
+        Text("Your private network\nstarts here.", color = White, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Black)
+        Text("Nexora gives you a managed, protected connection without asking you to handle server files.", color = Muted, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(22.dp))
+        TrustStrip()
+        Spacer(Modifier.height(22.dp))
+        Label("CHOOSE PAYMENT")
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ChoiceChip("1Voucher", paymentProvider == "onevoucher", Modifier.weight(1f)) { onProvider("onevoucher") }
+            ChoiceChip("OTT Voucher", paymentProvider == "ott", Modifier.weight(1f)) { onProvider("ott") }
         }
-        OutlinedTextField(
-            value = voucherCode,
-            onValueChange = onVoucherCode,
-            singleLine = true,
-            label = { Text("Voucher code") },
-            placeholder = { Text("Enter your voucher") },
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            colors = fieldColors(),
-        )
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            Column(Modifier.padding(14.dp)) {
-                Text("SECURE SUBMISSION", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-                Text("Your voucher is encrypted and submitted with this device ID for administrator verification.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
-                Text(deviceId ?: "Creating device ID…", color = TextMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+        OutlinedTextField(value = voucherCode, onValueChange = onVoucher, singleLine = true, label = { Text("Voucher code") }, placeholder = { Text("Enter payment voucher") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = inputColors())
+        Text("Submitted securely with this device ID: ${deviceId?.take(8) ?: "creating…"}…", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onRequest, enabled = !busy, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Electric, contentColor = Ink)) {
+            Text(if (busy) "Sending securely…" else "Request access", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        if (!error.isNullOrBlank()) ErrorMessage(error)
+    }
+}
+
+@Composable
+private fun PendingScreen(planName: String?, error: String?, onBack: () -> Unit) {
+    AppShell {
+        BrandHeader("ACCESS QUEUE")
+        Spacer(Modifier.height(22.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(22.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(46.dp).clip(CircleShape).background(Gold.copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text("02", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Black) }
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text("REVIEW IN PROGRESS", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                        Text("Waiting for approval", color = White, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Text("Your request is safely in the Nexora control queue. Once approved, your assigned plan will appear here automatically.", color = Muted, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 22.dp))
+                Spacer(Modifier.height(22.dp))
+                TimelineStep("REQUEST RECEIVED", "Device and voucher sent for review", true, Gold)
+                TimelineStep("ADMIN APPROVAL", "An administrator is checking your access", false, Electric)
+                TimelineStep("CONFIGURATION", planName ?: "Will appear after assignment", false, Purple)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = InkSoft), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("↻", color = Electric, fontSize = 22.sp)
+                Text("This screen checks for approval automatically.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))
+            }
+        }
+        if (!error.isNullOrBlank()) ErrorMessage(error)
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Muted), border = androidx.compose.foundation.BorderStroke(1.dp, CardBlue2)) { Text("Edit access request") }
+    }
+}
+
+@Composable
+private fun HomeScreen(connection: ConnectionState, hasConfig: Boolean, error: String?, online: Int?, load: Int?, latency: Int?, status: String?, server: String?, plan: String?, expiry: String?, onConnect: () -> Unit, onDisconnect: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) {
+    AppShell(bottom = { BottomNav(0, {}, onUsage, onSettings) }) {
+        BrandHeader(if (connection == ConnectionState.Connected) "PROTECTED" else "NEXORA VPN", connection == ConnectionState.Connected)
+        Spacer(Modifier.height(18.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text(if (connection == ConnectionState.Connected) "Connection secure" else if (hasConfig) "Ready when you are" else "Access is pending", color = White, fontSize = 21.sp, fontWeight = FontWeight.Black)
+                        Text(homeSubtitle(connection, hasConfig), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                    }
+                    StatusDot(connection, hasConfig)
+                }
+                Spacer(Modifier.height(18.dp))
+                ConnectButton(connection, hasConfig, if (connection == ConnectionState.Connected) onDisconnect else onConnect)
+                Text(if (connection == ConnectionState.Connected) "Tap to disconnect" else "Tap to start your protected session", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
             }
         }
         Spacer(Modifier.height(18.dp))
-        Button(onClick = onRequest, enabled = !busy, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Navy)) {
-            Text(if (busy) "Submitting securely…" else "Request secure access", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Label("LIVE NETWORK"); Text("Admin telemetry", color = Muted, fontSize = 11.sp) }
+        Spacer(Modifier.height(9.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            LiveMetric("ONLINE", online?.toString() ?: "—", "people", Electric, Modifier.weight(1f))
+            LiveMetric("LATENCY", latency?.let { "${it}ms" } ?: "—", "response", Purple, Modifier.weight(1f))
+            LiveMetric("NODE", server ?: "—", status ?: "waiting", Lime, Modifier.weight(1f))
         }
-        if (!errorMessage.isNullOrBlank()) ErrorText(errorMessage)
-    }
-}
-
-@Composable
-private fun PendingScreen(planName: String?, errorMessage: String?, onBack: () -> Unit) {
-    PageScaffold {
-        BrandHeader(showNotification = true)
-        Spacer(Modifier.height(38.dp))
-        Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawCircle(color = Amber.copy(alpha = .10f), radius = size.minDimension / 2)
-                drawArc(color = Amber, startAngle = -80f, sweepAngle = 285f, useCenter = false, style = Stroke(10f, cap = StrokeCap.Round))
-            }
-            Text("…", color = Amber, fontSize = 54.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(28.dp))
-        Text("Waiting for admin approval", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        Text("Your secure access request is in the Nexora control queue.", color = TextMuted, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-        Spacer(Modifier.height(26.dp))
-        StatusCard("REQUEST RECEIVED", "An administrator must approve this device", Amber)
-        Spacer(Modifier.height(12.dp))
-        StatusCard("CONFIGURATION", planName ?: "Will appear after assignment", Violet)
-        if (!errorMessage.isNullOrBlank()) ErrorText(errorMessage)
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMuted)) { Text("Back to request") }
-    }
-}
-
-@Composable
-private fun HomeScreen(
-    connection: ConnectionState,
-    hasConfig: Boolean,
-    errorMessage: String?,
-    onlineUsers: Int?,
-    loadPercent: Int?,
-    latencyMs: Int?,
-    networkStatus: String?,
-    serverName: String?,
-    planName: String?,
-    assignmentExpiry: String?,
-    onConnect: () -> Unit,
-    onDisconnect: () -> Unit,
-    onUsage: () -> Unit,
-    onSettings: () -> Unit,
-) {
-    PageScaffold {
-        BrandHeader(showNotification = true)
-        Spacer(Modifier.height(23.dp))
-        Text("NEXORA VPN", color = TextPrimary, fontSize = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
-        Text("Privacy for a bolder tomorrow.", color = TextMuted, fontSize = 17.sp, modifier = Modifier.padding(top = 5.dp))
-        Spacer(Modifier.height(22.dp))
-        ConnectionOrbital(connection = connection, hasConfig = hasConfig, onTap = if (connection == ConnectionState.Connected) onDisconnect else onConnect)
-        Text(connectionTitle(connection, hasConfig), color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        Text(connectionSubtitle(connection, hasConfig), color = TextMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-        if (!errorMessage.isNullOrBlank()) ErrorText(errorMessage)
-        Spacer(Modifier.height(20.dp))
-        LiveSection(onlineUsers, latencyMs, serverName, loadPercent, networkStatus)
-        Spacer(Modifier.height(14.dp))
-        PlanCard(planName, assignmentExpiry, hasConfig)
-        Spacer(Modifier.height(8.dp))
-        BottomNav(0, onHome = {}, onUsage = onUsage, onSettings = onSettings)
+        Spacer(Modifier.height(10.dp))
+        CapacityCard(load, status)
+        Spacer(Modifier.height(10.dp))
+        PlanCard(plan, expiry, hasConfig)
     }
 }
 
 @Composable
 private fun UsageScreen(onHome: () -> Unit, onSettings: () -> Unit) {
-    PageScaffold {
-        BrandHeader(showNotification = false)
+    AppShell(bottom = { BottomNav(1, onHome, {}, onSettings) }) {
+        BrandHeader("USAGE")
         Spacer(Modifier.height(24.dp))
-        Text("Your usage", color = TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("Protection activity from real VPN sessions.", color = TextMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-        Spacer(Modifier.height(22.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Text("Your activity", color = White, fontSize = 31.sp, fontWeight = FontWeight.Black)
+        Text("A clear view of your protected sessions.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(18.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp)) {
-                SectionLabel("THIS WEEK")
-                Text("No protected sessions yet", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-                Text("Connect through an assigned configuration to begin recording usage.", color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                Label("THIS WEEK")
+                Text("No sessions yet", color = White, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 13.dp))
+                Text("Your real connection history will appear after your first successful VPN session.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
             }
         }
-        Spacer(Modifier.height(16.dp))
-        SectionLabel("CONNECTION HISTORY")
-        EmptyCard("Your real sessions will appear here after the first successful connection.")
-        Spacer(Modifier.height(8.dp))
-        BottomNav(1, onHome = onHome, onUsage = {}, onSettings = onSettings)
+        Spacer(Modifier.height(18.dp))
+        Label("SESSION HISTORY")
+        EmptyState("No protected sessions recorded", "Connect to your assigned plan and Nexora will record activity here.")
     }
 }
 
 @Composable
-private fun SettingsScreen(autoConnect: Boolean, hasConfig: Boolean, deviceId: String?, onAutoConnect: (Boolean) -> Unit, onHome: () -> Unit, onUsage: () -> Unit) {
-    PageScaffold {
-        BrandHeader(showNotification = false)
+private fun SettingsScreen(autoConnect: Boolean, hasConfig: Boolean, deviceId: String?, onAuto: (Boolean) -> Unit, onHome: () -> Unit, onUsage: () -> Unit) {
+    AppShell(bottom = { BottomNav(2, onHome, onUsage, {}) }) {
+        BrandHeader("SETTINGS")
         Spacer(Modifier.height(24.dp))
-        Text("Settings", color = TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("Control your Nexora experience.", color = TextMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-        Spacer(Modifier.height(22.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Text("OWAMI MTHETHWA", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                Text("Organization managed", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 7.dp))
-                Text(deviceId ?: "Device ID loading…", color = TextMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
+        Text("Your control room", color = White, fontSize = 31.sp, fontWeight = FontWeight.Black)
+        Text("Simple controls. Administrator-managed security.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(18.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp)) {
+                Text("NEXORA MEMBER", color = Electric, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("Managed device", color = White, fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 6.dp))
+                Text("ID ${deviceId?.take(12) ?: "loading"}…", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
-        Spacer(Modifier.height(18.dp))
-        SettingRow("Configuration status", if (hasConfig) "Approved configuration loaded" else "Waiting for administrator assignment")
-        SettingRow("Auto-connect", "Connect when an approved configuration is available") { Switch(checked = autoConnect, onCheckedChange = onAutoConnect) }
-        SettingRow("Notifications", "Approval and connection updates")
-        SettingRow("Security and privacy", "Nexora protection preferences")
         Spacer(Modifier.height(14.dp))
-        InfoCard("VPN configuration is supplied and managed by your administrator. Users cannot upload or import files.")
-        Spacer(Modifier.height(8.dp))
-        BottomNav(2, onHome = onHome, onUsage = onUsage, onSettings = {})
-    }
-}
-
-@Composable
-private fun PageScaffold(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Navy).navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(18.dp))
-        content()
+        SettingItem("Configuration", if (hasConfig) "Approved plan loaded" else "Waiting for administrator assignment")
+        SettingItem("Auto-connect", "Start when an approved plan is available") { Switch(checked = autoConnect, onCheckedChange = onAuto) }
+        SettingItem("Notifications", "Approval and connection updates")
         Spacer(Modifier.height(12.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Purple.copy(alpha = .12f)), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) { Text("Your VPN configuration is supplied and controlled by Nexora. You cannot upload or choose arbitrary files.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(16.dp)) }
     }
 }
 
 @Composable
-private fun BrandHeader(showNotification: Boolean) {
+private fun AppShell(bottom: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink))).navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+        Spacer(Modifier.height(18.dp)); content(); Spacer(Modifier.height(16.dp)); bottom?.invoke(); Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun BrandHeader(section: String, connected: Boolean = false) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ShieldMark(Modifier.size(42.dp))
-            Column(Modifier.padding(start = 10.dp)) {
-                Text("NEXORA", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Text("VPN", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            }
-        }
-        if (showNotification) Text("◉", color = Cyan, fontSize = 22.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) { BrandIcon(42.dp); Column(Modifier.padding(start = 10.dp)) { Text("NEXORA", color = White, fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 2.2.sp); Text(section, color = if (connected) Lime else Electric, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp, modifier = Modifier.padding(top = 3.dp)) } }
+        Box(Modifier.size(34.dp).clip(CircleShape).background(CardBlue), contentAlignment = Alignment.Center) { Text(if (connected) "●" else "⌁", color = if (connected) Lime else Electric, fontSize = 14.sp) }
     }
 }
 
 @Composable
-private fun BrandWordmark() {
-    Text("NEXORA VPN", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-}
+private fun BrandIcon(size: Dp) { Box(Modifier.size(size).clip(RoundedCornerShape(size / 3)).background(Color.White.copy(alpha = .06f)).border(1.dp, Electric.copy(alpha = .35f), RoundedCornerShape(size / 3)).padding(4.dp)) { Image(painterResource(R.drawable.nexora_vpn_icon), "Nexora VPN", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(size / 3))) } }
 
 @Composable
-private fun ConnectionOrbital(connection: ConnectionState, hasConfig: Boolean, onTap: () -> Unit) {
-    val active = connection == ConnectionState.Connected
-    val connecting = connection == ConnectionState.Connecting
-    val orbitColor = when {
-        active -> Green
-        connecting -> Amber
-        hasConfig -> Cyan
-        else -> Violet
-    }
-    Box(Modifier.size(202.dp).clickable(onClick = onTap), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(color = Panel.copy(alpha = .68f), radius = size.minDimension / 2 - 5.dp.toPx())
-            drawArc(color = orbitColor.copy(alpha = .22f), startAngle = 0f, sweepAngle = 360f, useCenter = false, style = Stroke(12.dp.toPx()))
-            drawArc(color = orbitColor, startAngle = -70f, sweepAngle = if (connecting) 120f else 245f, useCenter = false, style = Stroke(12.dp.toPx(), cap = StrokeCap.Round))
-            drawCircle(color = orbitColor.copy(alpha = .10f), radius = 55.dp.toPx())
-        }
-        Box(Modifier.size(105.dp).clip(CircleShape).background(PanelRaised).border(1.dp, orbitColor.copy(alpha = .7f), CircleShape), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (active) "✓" else "⏻", color = orbitColor, fontSize = 42.sp, fontWeight = FontWeight.Light)
-                Text(if (active) "ON" else if (connecting) "…" else "GO", color = orbitColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-            }
-        }
-    }
-}
+private fun TrustStrip() { Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) { Row(Modifier.padding(15.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { TrustPoint("ADMIN\nCONTROLLED", Electric); TrustPoint("PRIVATE\nBY DEFAULT", Purple); TrustPoint("REAL\nPROVISIONING", Lime) } } }
 
 @Composable
-private fun LiveSection(onlineUsers: Int?, latencyMs: Int?, serverName: String?, loadPercent: Int?, networkStatus: String?) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        SectionLabel("LIVE")
-        Text("Real-time network status", color = TextMuted, fontSize = 12.sp)
-    }
-    Spacer(Modifier.height(9.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCard("PEOPLE ONLINE", onlineUsers?.toString() ?: "—", "connected", Cyan, Modifier.weight(1f))
-        MetricCard("LATENCY", latencyMs?.let { "${it}ms" } ?: "—", "network", Violet, Modifier.weight(1f))
-        MetricCard("NODE", serverName ?: "—", networkStatus ?: "awaiting", Cyan, Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(10.dp))
-    NetworkBar(loadPercent, networkStatus)
-}
+private fun TrustPoint(text: String, color: Color) { Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { Box(Modifier.size(8.dp).clip(CircleShape).background(color)); Text(text, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 11.sp, modifier = Modifier.padding(top = 7.dp)) } }
 
 @Composable
-private fun NetworkBar(loadPercent: Int?, status: String?) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                SectionLabel("NETWORK CAPACITY")
-                Text(loadPercent?.let { "$it%" } ?: "—", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(9.dp))
-            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(20.dp)).background(SurfaceNavy)) {
-                loadPercent?.let { value ->
-                    Box(Modifier.fillMaxWidth(value.coerceIn(0, 100) / 100f).height(10.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Cyan, Violet))))
-                }
-            }
-            Text(status?.uppercase() ?: "WAITING FOR LIVE TELEMETRY", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 7.dp))
-        }
-    }
-}
+private fun ChoiceChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) { OutlinedButton(onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (selected) Electric else Muted), border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Electric else CardBlue2)) { Text(text, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) } }
 
 @Composable
-private fun PlanCard(planName: String?, assignmentExpiry: String?, hasConfig: Boolean) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Cyan.copy(alpha = .12f)), contentAlignment = Alignment.Center) { Text("▣", color = Cyan, fontSize = 22.sp) }
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("ASSIGNED PLAN", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Text(planName ?: if (hasConfig) "Nexora plan" else "Awaiting assignment", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-                Text(if (assignmentExpiry != null) "Valid until ${assignmentExpiry.take(10)}" else "Administrator-controlled access", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
-            }
-            if (hasConfig) Text("ACTIVE", color = Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
+private fun TimelineStep(title: String, subtitle: String, done: Boolean, color: Color) { Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(11.dp).clip(CircleShape).background(if (done) color else CardBlue2).border(1.dp, color.copy(alpha = .6f), CircleShape)); Column(Modifier.padding(start = 12.dp)) { Text(title, color = if (done) White else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp); Text(subtitle, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp)) } } }
 
 @Composable
-private fun FeatureCard(label: String, body: String, color: Color) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(9.dp).clip(CircleShape).background(color))
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Text(body, color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-            }
-        }
-    }
-}
+private fun StatusDot(connection: ConnectionState, hasConfig: Boolean) { val color = when { connection == ConnectionState.Connected -> Lime; connection == ConnectionState.Connecting -> Gold; hasConfig -> Electric; else -> Purple }; Box(Modifier.size(14.dp).clip(CircleShape).background(color.copy(alpha = .18f)).border(1.dp, color, CircleShape)) }
 
 @Composable
-private fun ProviderButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (selected) Cyan else TextMuted), border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Cyan else PanelRaised)) { Text(label, fontSize = 12.sp) }
-}
+private fun ConnectButton(connection: ConnectionState, hasConfig: Boolean, onClick: () -> Unit) { val active = connection == ConnectionState.Connected; val color = when { active -> Lime; connection == ConnectionState.Connecting -> Gold; hasConfig -> Electric; else -> Purple }; Box(Modifier.fillMaxWidth().height(190.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Canvas(Modifier.size(170.dp)) { drawCircle(color = color.copy(alpha = .07f)); drawCircle(color = color.copy(alpha = .12f), radius = size.minDimension / 2 - 14.dp.toPx(), style = Stroke(2.dp.toPx())); drawArc(color = color, startAngle = -55f, sweepAngle = if (connection == ConnectionState.Connecting) 100f else 285f, useCenter = false, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round)) }; Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(if (active) "✓" else if (connection == ConnectionState.Connecting) "…" else "ON", color = color, fontSize = 31.sp, fontWeight = FontWeight.Black); Text(if (active) "PROTECTED" else if (connection == ConnectionState.Connecting) "CONNECTING" else if (hasConfig) "CONNECT" else "PENDING", color = White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 4.dp)) } } }
 
 @Composable
-private fun MetricCard(label: String, value: String, caption: String, color: Color, modifier: Modifier) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = modifier) {
-        Column(Modifier.padding(11.dp)) {
-            Text(label, color = TextMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp, maxLines = 1)
-            Text(value, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
-            Text(caption, color = color, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
-        }
-    }
-}
+private fun LiveMetric(label: String, value: String, caption: String, color: Color, modifier: Modifier) { Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(17.dp), modifier = modifier) { Column(Modifier.padding(12.dp)) { Text(label, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp, maxLines = 1); Text(value, color = White, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, modifier = Modifier.padding(top = 8.dp)); Text(caption, color = color, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp)) } } }
 
 @Composable
-private fun StatusCard(title: String, subtitle: String, color: Color) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(11.dp).clip(CircleShape).background(color))
-            Column(Modifier.padding(start = 13.dp)) {
-                Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(subtitle, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-            }
-        }
-    }
-}
+private fun CapacityCard(load: Int?, status: String?) { Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(19.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(15.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Label("NETWORK CAPACITY"); Text(load?.let { "$it%" } ?: "—", color = White, fontSize = 18.sp, fontWeight = FontWeight.Black) }; Spacer(Modifier.height(10.dp)); Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(20.dp)).background(InkSoft)) { load?.let { Box(Modifier.fillMaxWidth((it.coerceIn(0, 100) / 100f)).height(8.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Electric, Purple)))) } }; Text(status?.uppercase() ?: "WAITING FOR LIVE TELEMETRY", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 8.dp)) } } }
 
 @Composable
-private fun EmptyCard(body: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(body, color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
-}
+private fun PlanCard(plan: String?, expiry: String?, active: Boolean) { Card(colors = CardDefaults.cardColors(containerColor = if (active) CardBlue2 else CardBlue), shape = RoundedCornerShape(19.dp), modifier = Modifier.fillMaxWidth()) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Electric.copy(alpha = .12f)), contentAlignment = Alignment.Center) { Text("✦", color = Electric, fontSize = 19.sp) }; Column(Modifier.weight(1f).padding(start = 12.dp)) { Text("ASSIGNED PLAN", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp); Text(plan ?: "Awaiting administrator", color = White, fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp)); Text(if (expiry != null) "Valid until ${expiry.take(10)}" else "Controlled by Nexora", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp)) }; if (active) Text("LIVE", color = Lime, fontSize = 9.sp, fontWeight = FontWeight.Bold) } } }
 
 @Composable
-private fun InfoCard(body: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Violet.copy(alpha = .12f)), modifier = Modifier.fillMaxWidth()) { Text(body, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(15.dp)) }
-}
+private fun EmptyState(title: String, subtitle: String) { Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(19.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Column(Modifier.padding(17.dp)) { Text("—", color = Electric, fontSize = 22.sp); Text(title, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 7.dp)); Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp)) } } }
 
 @Composable
-private fun SettingRow(title: String, subtitle: String, trailing: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontSize = 15.sp)
-            Text(subtitle, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-        }
-        trailing?.invoke()
-    }
-}
+private fun SettingItem(title: String, subtitle: String, trailing: (@Composable () -> Unit)? = null) { Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold); Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 4.dp)) }; trailing?.invoke() } }
 
 @Composable
-private fun BottomNav(selected: Int, onHome: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceAround) {
-        NavItem("⌂", "Home", selected == 0, onHome)
-        NavItem("◔", "Usage", selected == 1, onUsage)
-        NavItem("⚙", "Settings", selected == 2, onSettings)
-    }
-}
+private fun BottomNav(selected: Int, onHome: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) { Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceAround) { NavItem("⌂", "Home", selected == 0, onHome); NavItem("◔", "Usage", selected == 1, onUsage); NavItem("⚙", "Settings", selected == 2, onSettings) } }
 
 @Composable
-private fun NavItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }.padding(horizontal = 18.dp, vertical = 8.dp)) {
-        Text(icon, color = if (selected) Cyan else TextMuted, fontSize = 21.sp)
-        Text(label, color = if (selected) Cyan else TextMuted, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(top = 3.dp))
-    }
-}
+private fun NavItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) { Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }.padding(horizontal = 19.dp, vertical = 9.dp)) { Text(icon, color = if (selected) Electric else Muted, fontSize = 21.sp); Text(label, color = if (selected) Electric else Muted, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(top = 4.dp)) } }
 
-@Composable
-private fun SectionLabel(text: String) { Text(text, color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp) }
+@Composable private fun Label(text: String) { Text(text, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp) }
+@Composable private fun ErrorMessage(text: String) { Text(text, color = Red, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) }
+@Composable private fun inputColors() = OutlinedTextFieldDefaults.colors(focusedBorderColor = Electric, unfocusedBorderColor = CardBlue2, focusedLabelColor = Electric, unfocusedLabelColor = Muted, focusedTextColor = White, unfocusedTextColor = White, cursorColor = Electric)
 
-@Composable
-private fun ErrorText(message: String) { Text(message, color = Rose, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) }
-
-@Composable
-private fun ShieldMark(modifier: Modifier, active: Boolean = false) {
-    Box(modifier.clip(RoundedCornerShape(15.dp)).background(if (active) Green.copy(alpha = .16f) else Cyan.copy(alpha = .10f)).padding(5.dp), contentAlignment = Alignment.Center) {
-        Image(painter = painterResource(id = R.drawable.nexora_vpn_icon), contentDescription = "Nexora VPN", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)))
-    }
-}
-
-@Composable
-private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Cyan,
-    unfocusedBorderColor = PanelRaised,
-    focusedLabelColor = Cyan,
-    unfocusedLabelColor = TextMuted,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    cursorColor = Cyan,
-)
-
-private fun connectionTitle(connection: ConnectionState, hasConfig: Boolean): String = when (connection) {
-    ConnectionState.Connected -> "Protected"
-    ConnectionState.Connecting -> "Connecting securely"
-    ConnectionState.Failed -> "Connection failed"
-    ConnectionState.Disconnected -> if (hasConfig) "Ready to connect" else "Waiting for approval"
-}
-
-private fun connectionSubtitle(connection: ConnectionState, hasConfig: Boolean): String = when (connection) {
-    ConnectionState.Connected -> "Your traffic is passing through Nexora"
-    ConnectionState.Connecting -> "Starting the administrator-assigned tunnel"
-    ConnectionState.Failed -> "The secure tunnel could not start"
-    ConnectionState.Disconnected -> if (hasConfig) "Tap the orbital control to connect" else "An administrator must assign your configuration"
-}
+private fun homeSubtitle(connection: ConnectionState, hasConfig: Boolean) = when { connection == ConnectionState.Connected -> "Traffic is passing through your assigned node"; connection == ConnectionState.Connecting -> "Starting the administrator-assigned tunnel"; hasConfig -> "Your approved plan is ready to connect"; else -> "An administrator must assign your plan first" }
