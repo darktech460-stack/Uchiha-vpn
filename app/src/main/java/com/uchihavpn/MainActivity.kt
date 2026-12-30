@@ -165,7 +165,7 @@ private fun NexoraApp() {
             }
             "revoked", "blocked" -> {
                 config = null
-                context.preferences.edit { it.remove(ConfigKey) }
+                scope.launch { context.preferences.edit { it.remove(ConfigKey) } }
                 errorMessage = state.reason ?: "Access is not available for this device."
             }
         }
@@ -331,8 +331,8 @@ private fun WelcomeScreen(
         Spacer(Modifier.height(20.dp))
         SectionLabel("PAYMENT FOR ACCESS")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 9.dp)) {
-            ProviderButton("1Voucher", paymentProvider == "onevoucher") { onPaymentProvider("onevoucher") }
-            ProviderButton("OTT Voucher", paymentProvider == "ott") { onPaymentProvider("ott") }
+            ProviderButton("1Voucher", paymentProvider == "onevoucher", Modifier.weight(1f)) { onPaymentProvider("onevoucher") }
+            ProviderButton("OTT Voucher", paymentProvider == "ott", Modifier.weight(1f)) { onPaymentProvider("ott") }
         }
         OutlinedTextField(
             value = voucherCode,
@@ -587,8 +587,8 @@ private fun FeatureCard(label: String, body: String, color: Color) {
 }
 
 @Composable
-private fun ProviderButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (selected) Cyan else TextMuted), border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Cyan else PanelRaised)) { Text(label, fontSize = 12.sp) }
+private fun ProviderButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (selected) Cyan else TextMuted), border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Cyan else PanelRaised)) { Text(label, fontSize = 12.sp) }
 }
 
 @Composable
