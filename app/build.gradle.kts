@@ -22,6 +22,18 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    buildTypes {
+        getByName("release") {
+            val apiBase = providers.gradleProperty("nexoraApiBaseUrl").orElse("https://8328-i9gs3deb8kspgh2t7pzp9-36572885.sg1.manus.computer").get()
+            buildConfigField("String", "NEXORA_API_BASE_URL", "\"$apiBase\"")
+        }
+        getByName("debug") {
+            val apiBase = providers.gradleProperty("nexoraApiBaseUrl").orElse("https://8328-i9gs3deb8kspgh2t7pzp9-36572885.sg1.manus.computer").get()
+            buildConfigField("String", "NEXORA_API_BASE_URL", "\"$apiBase\"")
+        }
     }
 
 

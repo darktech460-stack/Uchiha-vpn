@@ -62,11 +62,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.uchihavpn.engine.XrayVpnService
+import java.util.UUID
 
 private val Context.preferences by preferencesDataStore(name = "nexora_preferences")
 private val ConfigKey = stringPreferencesKey("xray_config")
 private val RequestedKey = booleanPreferencesKey("access_requested")
 private val AutoConnectKey = booleanPreferencesKey("auto_connect")
+private val DeviceIdKey = stringPreferencesKey("device_id")
+private val ProvisionTokenKey = stringPreferencesKey("provision_token")
+private val PlanNameKey = stringPreferencesKey("plan_name")
+private val AssignmentExpiryKey = stringPreferencesKey("assignment_expiry")
 
 private val Navy = Color(0xFF071225)
 private val Panel = Color(0xFF10203B)
@@ -107,6 +112,11 @@ private fun NexoraApp() {
     var screen by remember { mutableStateOf(Screen.Loading) }
     var config by remember { mutableStateOf<String?>(null) }
     var requested by remember { mutableStateOf(false) }
+    var deviceId by remember { mutableStateOf<String?>(null) }
+    var provisionToken by remember { mutableStateOf<String?>(null) }
+    var planName by remember { mutableStateOf<String?>(null) }
+    var assignmentExpiry by remember { mutableStateOf<String?>(null) }
+    var requestInProgress by remember { mutableStateOf(false) }
     var autoConnect by remember { mutableStateOf(false) }
     var connection by remember { mutableStateOf(ConnectionState.Disconnected) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -117,12 +127,56 @@ private fun NexoraApp() {
         val prefs = context.preferences.data.first()
         config = prefs[ConfigKey]
         requested = prefs[RequestedKey] == true
+        deviceId = prefs[DeviceIdKey] ?: UUID.randomUUID().toString().also { id -> context.preferences.edit { it[DeviceIdKey] = id } }
+        provisionToken = prefs[ProvisionTokenKey]
+        planName = prefs[PlanNameKey]
+        assignmentExpiry = prefs[AssignmentExpiryKey]
         autoConnect = prefs[AutoConnectKey] == true
-        delay(1400)
+        if (provisionToken != null) {
+            NexoraApi.provision(provisionToken!!).onSuccess { state ->
+                when (state.status) {
+                    "ready" -> {
+                        config = state.payload
+                        planName = state.planName
+                        assignmentExpiry = state.expiresAt
+                        context.preferences.edit { prefs ->
+                            state.payload?.let { prefs[ConfigKey] = it }
+                            state.planName?.let { prefs[PlanNameKey] = it }
+                            state.expiresAt?.let { prefs[AssignmentExpiryKey] = it }
+                        }
+                    }
+                    "revoked", "blocked" -> {
+                        config = null
+                        context.preferences.edit { it.remove(ConfigKey) }
+                    }
+                }
+            }
+        }
+        delay(900)
         screen = when {
             config != null -> Screen.Home
             requested -> Screen.Pending
             else -> Screen.Welcome
+        }
+    }
+
+    LaunchedEffect(screen, provisionToken) {
+        if (screen == Screen.Pending && provisionToken != null) {
+            while (true) {
+                delay(15000)
+                NexoraApi.provision(provisionToken!!).onSuccess { state ->
+                    when (state.status) {
+                        "ready" -> {
+                            config = state.payload
+                            planName = state.planName
+                            assignmentExpiry = state.expiresAt
+                            screen = Screen.Home
+                            scope.launch { context.preferences.edit { prefs -> state.payload?.let { prefs[ConfigKey] = it }; state.planName?.let { prefs[PlanNameKey] = it }; state.expiresAt?.let { prefs[AssignmentExpiryKey] = it } } }
+                        }
+                        "revoked", "blocked" -> errorMessage = state.reason ?: "Access is not available for this device."
+                    }
+                }
+            }
         }
     }
 
@@ -143,13 +197,28 @@ private fun NexoraApp() {
         when (screen) {
             Screen.Loading -> LoadingScreen()
             Screen.Welcome -> WelcomeScreen(
+                busy = requestInProgress,
+                errorMessage = errorMessage,
                 onRequest = {
-                    requested = true
-                    scope.launch { context.preferences.edit { it[RequestedKey] = true } }
-                    screen = Screen.Pending
+                    deviceId?.let { id ->
+                        requestInProgress = true
+                        errorMessage = null
+                        scope.launch {
+                            NexoraApi.requestAccess(id, "Android device").onSuccess { state ->
+                                requested = true
+                                provisionToken = state.token
+                                context.preferences.edit { prefs ->
+                                    prefs[RequestedKey] = true
+                                    state.token?.let { prefs[ProvisionTokenKey] = it }
+                                }
+                                screen = Screen.Pending
+                            }.onFailure { errorMessage = it.message ?: "Unable to contact Nexora." }
+                            requestInProgress = false
+                        }
+                    }
                 }
             )
-            Screen.Pending -> PendingScreen(onBack = { screen = Screen.Welcome })
+            Screen.Pending -> PendingScreen(planName = planName, errorMessage = errorMessage, onBack = { screen = Screen.Welcome })
             Screen.Home -> HomeScreen(
                 connection = connection,
                 hasConfig = config != null,
@@ -201,7 +270,7 @@ private fun NexoraApp() {
     }
 }
 
-@Composable private fun WelcomeScreen(onRequest: () -> Unit) {
+@Composable private fun WelcomeScreen(busy: Boolean, errorMessage: String?, onRequest: () -> Unit) {
     PageScaffold(title = "Welcome to Nexora VPN", subtitle = "Secure access managed by your organization") {
         ShieldMark(Modifier.size(116.dp).align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(28.dp))
@@ -211,11 +280,12 @@ private fun NexoraApp() {
         Feature("Protected on approved networks")
         Feature("No manual server setup required")
         Spacer(Modifier.height(28.dp))
-        Button(onClick = onRequest, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Navy)) { Text("Request access", fontWeight = FontWeight.Bold) }
+        Button(onClick = onRequest, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Navy)) { Text(if (busy) "Sending request..." else "Request access", fontWeight = FontWeight.Bold) }
+        if (!errorMessage.isNullOrBlank()) Text(errorMessage, color = Color(0xFFFF9BA9), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
-@Composable private fun PendingScreen(onBack: () -> Unit) {
+@Composable private fun PendingScreen(planName: String?, errorMessage: String?, onBack: () -> Unit) {
     PageScaffold(title = "Waiting for approval", subtitle = "Your request is being reviewed") {
         Spacer(Modifier.height(34.dp))
         Box(Modifier.size(124.dp).align(Alignment.CenterHorizontally).clip(CircleShape).background(Amber.copy(alpha = .16f)), contentAlignment = Alignment.Center) { Text("◷", color = Amber, fontSize = 64.sp) }
@@ -225,7 +295,8 @@ private fun NexoraApp() {
         Text("An administrator must approve your access and supply the Nexora VPN configuration before you can connect.", color = TextMuted, fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
         StatusCard("Request sent", "Approval pending", Amber)
-        Text("Your administrator will securely provide the configuration after approval.", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
+        Text(planName?.let { "Assigned plan: $it" } ?: "Your administrator will securely provide the configuration after approval.", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
+        if (!errorMessage.isNullOrBlank()) Text(errorMessage, color = Color(0xFFFF9BA9), fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         Spacer(Modifier.height(10.dp)); Text("Back", color = Cyan, modifier = Modifier.align(Alignment.CenterHorizontally).clickable { onBack() }.padding(12.dp))
     }
 }

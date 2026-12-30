@@ -1,0 +1,70 @@
+package com.uchihavpn
+
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+object NexoraApi {
+    private val baseUrl = BuildConfig.NEXORA_API_BASE_URL.trimEnd('/')
+
+    data class ProvisionState(
+        val status: String,
+        val token: String? = null,
+        val payload: String? = null,
+        val planName: String? = null,
+        val expiresAt: String? = null,
+        val reason: String? = null,
+    )
+
+    suspend fun requestAccess(deviceId: String, label: String): Result<ProvisionState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val response = request("POST", "/api/mobile/access-requests", null, JSONObject()
+                .put("name", "Owami Mthethwa")
+                .put("deviceLabel", label)
+                .put("deviceId", deviceId)
+                .put("appVersion", "1.0.0")
+                .put("reason", "Nexora Android access request"))
+            ProvisionState(response.optString("status", "pending"), response.optString("provisionToken").takeUnless { it.isBlank() })
+        }
+    }
+
+    suspend fun provision(token: String): Result<ProvisionState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val response = request("GET", "/api/mobile/provision", token, null)
+            val configuration = response.optJSONObject("configuration")
+            ProvisionState(
+                status = response.optString("status", "pending"),
+                payload = configuration?.optString("payload")?.takeUnless { it.isBlank() },
+                planName = configuration?.optString("name")?.takeUnless { it.isBlank() },
+                expiresAt = configuration?.optString("expiresAt")?.takeUnless { it.isBlank() },
+                reason = response.optString("reason").takeUnless { it.isBlank() },
+            )
+        }
+    }
+
+    private fun request(method: String, path: String, token: String?, body: JSONObject?): JSONObject {
+        require(baseUrl.startsWith("https://")) { "Nexora API must use HTTPS" }
+        val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 15000
+            setRequestProperty("Accept", "application/json")
+            if (token != null) setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+        }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
+        if (status !in 200..299) throw IllegalStateException(json.optString("error", "Nexora API request failed ($status)"))
+        return json
+    }
+}
