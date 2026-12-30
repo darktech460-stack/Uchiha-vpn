@@ -1,6 +1,5 @@
 package com.uchihavpn
 
-import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -17,6 +16,11 @@ object NexoraApi {
         val planName: String? = null,
         val expiresAt: String? = null,
         val reason: String? = null,
+        val onlineUsers: Int? = null,
+        val loadPercent: Int? = null,
+        val latencyMs: Int? = null,
+        val networkStatus: String? = null,
+        val serverName: String? = null,
     )
 
     suspend fun requestAccess(deviceId: String, label: String): Result<ProvisionState> = withContext(Dispatchers.IO) {
@@ -35,12 +39,19 @@ object NexoraApi {
         runCatching {
             val response = request("GET", "/api/mobile/provision", token, null)
             val configuration = response.optJSONObject("configuration")
+            val network = configuration?.optJSONObject("network")
+            val server = configuration?.optJSONObject("server")
             ProvisionState(
                 status = response.optString("status", "pending"),
                 payload = configuration?.optString("payload")?.takeUnless { it.isBlank() },
                 planName = configuration?.optString("name")?.takeUnless { it.isBlank() },
                 expiresAt = configuration?.optString("expiresAt")?.takeUnless { it.isBlank() },
                 reason = response.optString("reason").takeUnless { it.isBlank() },
+                onlineUsers = configuration?.optInt("onlineUsers")?.takeUnless { configuration.isNull("onlineUsers") },
+                loadPercent = network?.optInt("loadPercent")?.takeUnless { network.isNull("loadPercent") },
+                latencyMs = network?.optInt("latencyMs")?.takeUnless { network.isNull("latencyMs") },
+                networkStatus = network?.optString("status")?.takeUnless { it.isBlank() },
+                serverName = server?.optString("name")?.takeUnless { it.isBlank() },
             )
         }
     }

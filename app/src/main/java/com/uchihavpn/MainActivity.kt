@@ -116,6 +116,11 @@ private fun NexoraApp() {
     var provisionToken by remember { mutableStateOf<String?>(null) }
     var planName by remember { mutableStateOf<String?>(null) }
     var assignmentExpiry by remember { mutableStateOf<String?>(null) }
+    var onlineUsers by remember { mutableStateOf<Int?>(null) }
+    var loadPercent by remember { mutableStateOf<Int?>(null) }
+    var latencyMs by remember { mutableStateOf<Int?>(null) }
+    var networkStatus by remember { mutableStateOf<String?>(null) }
+    var serverName by remember { mutableStateOf<String?>(null) }
     var requestInProgress by remember { mutableStateOf(false) }
     var autoConnect by remember { mutableStateOf(false) }
     var connection by remember { mutableStateOf(ConnectionState.Disconnected) }
@@ -139,6 +144,11 @@ private fun NexoraApp() {
                         config = state.payload
                         planName = state.planName
                         assignmentExpiry = state.expiresAt
+                        onlineUsers = state.onlineUsers
+                        loadPercent = state.loadPercent
+                        latencyMs = state.latencyMs
+                        networkStatus = state.networkStatus
+                        serverName = state.serverName
                         context.preferences.edit { prefs ->
                             state.payload?.let { prefs[ConfigKey] = it }
                             state.planName?.let { prefs[PlanNameKey] = it }
@@ -161,7 +171,7 @@ private fun NexoraApp() {
     }
 
     LaunchedEffect(screen, provisionToken) {
-        if (screen == Screen.Pending && provisionToken != null) {
+        if ((screen == Screen.Pending || screen == Screen.Home) && provisionToken != null) {
             while (true) {
                 delay(15000)
                 NexoraApi.provision(provisionToken!!).onSuccess { state ->
@@ -170,6 +180,11 @@ private fun NexoraApp() {
                             config = state.payload
                             planName = state.planName
                             assignmentExpiry = state.expiresAt
+                            onlineUsers = state.onlineUsers
+                            loadPercent = state.loadPercent
+                            latencyMs = state.latencyMs
+                            networkStatus = state.networkStatus
+                            serverName = state.serverName
                             screen = Screen.Home
                             scope.launch { context.preferences.edit { prefs -> state.payload?.let { prefs[ConfigKey] = it }; state.planName?.let { prefs[PlanNameKey] = it }; state.expiresAt?.let { prefs[AssignmentExpiryKey] = it } } }
                         }
@@ -223,6 +238,12 @@ private fun NexoraApp() {
                 connection = connection,
                 hasConfig = config != null,
                 errorMessage = errorMessage,
+                onlineUsers = onlineUsers,
+                loadPercent = loadPercent,
+                latencyMs = latencyMs,
+                networkStatus = networkStatus,
+                serverName = serverName,
+                assignmentExpiry = assignmentExpiry,
                 onConnect = {
                     val raw = config
                     if (raw.isNullOrBlank()) {
@@ -301,7 +322,7 @@ private fun NexoraApp() {
     }
 }
 
-@Composable private fun HomeScreen(connection: ConnectionState, hasConfig: Boolean, errorMessage: String?, onConnect: () -> Unit, onDisconnect: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) {
+@Composable private fun HomeScreen(connection: ConnectionState, hasConfig: Boolean, errorMessage: String?, onlineUsers: Int?, loadPercent: Int?, latencyMs: Int?, networkStatus: String?, serverName: String?, assignmentExpiry: String?, onConnect: () -> Unit, onDisconnect: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) {
     PageScaffold(title = "Good morning, Owami", subtitle = "Nexora VPN") {
         StatusCard(when (connection) { ConnectionState.Connected -> "Connected"; ConnectionState.Connecting -> "Connecting"; ConnectionState.Failed -> "Connection failed"; ConnectionState.Disconnected -> if (hasConfig) "Ready to connect" else "Waiting for admin approval" }, when (connection) { ConnectionState.Connected -> "Protected by your organization"; ConnectionState.Connecting -> "Starting secure tunnel"; ConnectionState.Failed -> "Check your configuration and try again"; ConnectionState.Disconnected -> if (hasConfig) "Approved configuration available" else "Configuration not available" }, when (connection) { ConnectionState.Connected -> Green; ConnectionState.Connecting -> Cyan; ConnectionState.Failed -> Color(0xFFFF7185); ConnectionState.Disconnected -> Amber })
         Spacer(Modifier.height(24.dp))
@@ -313,7 +334,14 @@ private fun NexoraApp() {
         else Button(onClick = onConnect, enabled = hasConfig && connection != ConnectionState.Connecting, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Navy)) { Text(if (connection == ConnectionState.Connecting) "Connecting..." else "Connect securely", fontWeight = FontWeight.Bold) }
         if (!errorMessage.isNullOrBlank()) Text(errorMessage, color = Color(0xFFFF9BA9), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) { SmallInfo("NETWORK", if (hasConfig) "Organization" else "Pending", Modifier.weight(1f)); SmallInfo("STATUS", if (connection == ConnectionState.Connected) "Protected" else "Standby", Modifier.weight(1f)) }
+        if (hasConfig) {
+            Text("LIVE NETWORK", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) { SmallInfo("PEOPLE ONLINE", onlineUsers?.toString() ?: "—", Modifier.weight(1f)); SmallInfo("LATENCY", latencyMs?.let { "${it}ms" } ?: "—", Modifier.weight(1f)); SmallInfo("NODE", serverName ?: "—", Modifier.weight(1f)) }
+            Spacer(Modifier.height(10.dp))
+            NetworkBar(loadPercent = loadPercent ?: 0, status = networkStatus ?: "checking")
+            Text("Network load ${loadPercent?.let { "$it%" } ?: "checking"} · ${networkStatus ?: "checking"}${assignmentExpiry?.let { " · valid until ${it.take(10)}" } ?: ""}", color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+        } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) { SmallInfo("NETWORK", "Pending", Modifier.weight(1f)); SmallInfo("STATUS", "Standby", Modifier.weight(1f)) }
         Spacer(Modifier.weight(1f)); BottomNav(0, onHome = {}, onUsage = onUsage, onSettings = onSettings)
     }
 }
@@ -344,6 +372,7 @@ private fun NexoraApp() {
 @Composable private fun Feature(text: String) { Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text("✓", color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.width(12.dp)); Text(text, color = TextPrimary, fontSize = 15.sp) } }
 @Composable private fun StatusCard(title: String, subtitle: String, color: Color) { Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) { Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(12.dp).clip(CircleShape).background(color)); Spacer(Modifier.width(14.dp)); Column { Text(title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp)) } } } }
 @Composable private fun SmallInfo(label: String, value: String, modifier: Modifier = Modifier) { Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = modifier) { Column(Modifier.padding(14.dp)) { Text(label, color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text(value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp)) } } }
+@Composable private fun NetworkBar(loadPercent: Int, status: String) { val safeLoad = loadPercent.coerceIn(0, 100); val color = when { status == "offline" || status == "maintenance" -> Color(0xFFFF7185); safeLoad >= 80 || status == "degraded" -> Amber; else -> Green }; Column { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("NETWORK CAPACITY", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text(status.uppercase(), color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold) }; Spacer(Modifier.height(6.dp)); Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(99.dp)).background(Panel)) { Box(Modifier.fillMaxWidth(safeLoad / 100f).height(8.dp).clip(RoundedCornerShape(99.dp)).background(color)) } } }
 @Composable private fun SettingRow(title: String, subtitle: String, trailing: (@Composable () -> Unit)? = null) { Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, color = TextPrimary, fontSize = 15.sp); Text(subtitle, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }; trailing?.invoke() } }
 @Composable private fun BottomNav(selected: Int, onHome: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) { Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceAround) { NavItem("Home", selected == 0, onHome); NavItem("Usage", selected == 1, onUsage); NavItem("Settings", selected == 2, onSettings) } }
 @Composable private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) { Text(label, color = if (selected) Cyan else TextMuted, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.clickable { onClick() }.padding(10.dp)) }
