@@ -23,13 +23,15 @@ object NexoraApi {
         val serverName: String? = null,
     )
 
-    suspend fun requestAccess(deviceId: String, label: String): Result<ProvisionState> = withContext(Dispatchers.IO) {
+    suspend fun requestAccess(deviceId: String, label: String, paymentProvider: String, voucherCode: String): Result<ProvisionState> = withContext(Dispatchers.IO) {
         runCatching {
             val response = request("POST", "/api/mobile/access-requests", null, JSONObject()
                 .put("name", "Owami Mthethwa")
                 .put("deviceLabel", label)
                 .put("deviceId", deviceId)
                 .put("appVersion", "1.0.0")
+                .put("paymentProvider", paymentProvider)
+                .put("voucherCode", voucherCode)
                 .put("reason", "Nexora Android access request"))
             ProvisionState(response.optString("status", "pending"), response.optString("provisionToken").takeUnless { it.isBlank() })
         }

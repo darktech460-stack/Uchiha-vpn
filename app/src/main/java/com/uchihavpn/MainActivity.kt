@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -125,6 +126,8 @@ private fun NexoraApp() {
     var autoConnect by remember { mutableStateOf(false) }
     var connection by remember { mutableStateOf(ConnectionState.Disconnected) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var paymentProvider by remember { mutableStateOf("onevoucher") }
+    var voucherCode by remember { mutableStateOf("") }
 
 
 
@@ -212,14 +215,20 @@ private fun NexoraApp() {
         when (screen) {
             Screen.Loading -> LoadingScreen()
             Screen.Welcome -> WelcomeScreen(
+                deviceId = deviceId,
+                paymentProvider = paymentProvider,
+                voucherCode = voucherCode,
+                onPaymentProvider = { paymentProvider = it },
+                onVoucherCode = { voucherCode = it },
                 busy = requestInProgress,
                 errorMessage = errorMessage,
                 onRequest = {
                     deviceId?.let { id ->
+                        if (voucherCode.isBlank()) { errorMessage = "Enter your voucher code before submitting."; return@let }
                         requestInProgress = true
                         errorMessage = null
                         scope.launch {
-                            NexoraApi.requestAccess(id, "Android device").onSuccess { state ->
+                            NexoraApi.requestAccess(id, "Android device", paymentProvider, voucherCode).onSuccess { state ->
                                 requested = true
                                 provisionToken = state.token
                                 context.preferences.edit { prefs ->
@@ -291,7 +300,7 @@ private fun NexoraApp() {
     }
 }
 
-@Composable private fun WelcomeScreen(busy: Boolean, errorMessage: String?, onRequest: () -> Unit) {
+@Composable private fun WelcomeScreen(deviceId: String?, paymentProvider: String, voucherCode: String, onPaymentProvider: (String) -> Unit, onVoucherCode: (String) -> Unit, busy: Boolean, errorMessage: String?, onRequest: () -> Unit) {
     PageScaffold(title = "Welcome to Nexora VPN", subtitle = "Secure access managed by your organization") {
         ShieldMark(Modifier.size(116.dp).align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(28.dp))
@@ -300,6 +309,17 @@ private fun NexoraApp() {
         Feature("Configuration supplied by admin")
         Feature("Protected on approved networks")
         Feature("No manual server setup required")
+        Spacer(Modifier.height(18.dp))
+        Text("Your device ID", color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(deviceId ?: "Loading device ID…", color = Cyan, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("Payment method", color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            OutlinedButton(onClick = { onPaymentProvider("onevoucher") }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (paymentProvider == "onevoucher") Cyan else TextMuted)) { Text("1Voucher") }
+            OutlinedButton(onClick = { onPaymentProvider("ott") }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (paymentProvider == "ott") Cyan else TextMuted)) { Text("OTT Voucher") }
+        }
+        OutlinedTextField(value = voucherCode, onValueChange = onVoucherCode, singleLine = true, label = { Text("Voucher code") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        Text("Your voucher and device ID are sent securely for administrator verification. Entry does not approve payment automatically.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(28.dp))
         Button(onClick = onRequest, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Navy)) { Text(if (busy) "Sending request..." else "Request access", fontWeight = FontWeight.Bold) }
         if (!errorMessage.isNullOrBlank()) Text(errorMessage, color = Color(0xFFFF9BA9), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
