@@ -8,6 +8,7 @@ import java.net.URL
 
 object NexoraApi {
     private val baseUrl = BuildConfig.NEXORA_API_BASE_URL.trimEnd('/')
+    private val appVersion = BuildConfig.VERSION_NAME
 
     data class ProvisionState(
         val status: String,
@@ -29,7 +30,7 @@ object NexoraApi {
                 .put("name", "Owami Mthethwa")
                 .put("deviceLabel", label)
                 .put("deviceId", deviceId)
-                .put("appVersion", "1.0.0")
+                .put("appVersion", appVersion)
                 .put("paymentProvider", paymentProvider)
                 .put("voucherCode", voucherCode)
                 .put("reason", "Nexora Android access request"))
@@ -65,6 +66,7 @@ object NexoraApi {
             connectTimeout = 15000
             readTimeout = 15000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Nexora-App-Version", appVersion)
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 doOutput = true
