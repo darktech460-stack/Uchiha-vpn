@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -304,7 +308,7 @@ private fun NexoraApp() {
     PageScaffold(title = "Welcome to Nexora VPN", subtitle = "Secure access managed by your organization") {
         ShieldMark(Modifier.size(116.dp).align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(28.dp))
-        Text("Your organization provides secure internet access through Nexora.", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Private access, managed by Nexora.", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(22.dp))
         Feature("Configuration supplied by admin")
         Feature("Protected on approved networks")
@@ -319,7 +323,7 @@ private fun NexoraApp() {
             OutlinedButton(onClick = { onPaymentProvider("ott") }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (paymentProvider == "ott") Cyan else TextMuted)) { Text("OTT Voucher") }
         }
         OutlinedTextField(value = voucherCode, onValueChange = onVoucherCode, singleLine = true, label = { Text("Voucher code") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        Text("Your voucher and device ID are sent securely for administrator verification. Entry does not approve payment automatically.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel.copy(alpha = .72f)), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Your voucher and device ID are sent securely for administrator verification. Entry does not approve payment automatically.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(14.dp)) }
         Spacer(Modifier.height(28.dp))
         Button(onClick = onRequest, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Navy)) { Text(if (busy) "Sending request..." else "Request access", fontWeight = FontWeight.Bold) }
         if (!errorMessage.isNullOrBlank()) Text(errorMessage, color = Color(0xFFFF9BA9), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
@@ -388,7 +392,7 @@ private fun NexoraApp() {
     }
 }
 
-@Composable private fun PageScaffold(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) { Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).navigationBarsPadding()) { Spacer(Modifier.height(32.dp)); Text(title, color = TextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = TextMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp)); Spacer(Modifier.height(28.dp)); Column(Modifier.fillMaxSize(), content = content) } }
+@Composable private fun PageScaffold(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) { Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).navigationBarsPadding().verticalScroll(rememberScrollState())) { Spacer(Modifier.height(28.dp)); Text(title, color = TextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = TextMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp)); Spacer(Modifier.height(24.dp)); Column(Modifier.fillMaxWidth(), content = content) } }
 @Composable private fun Feature(text: String) { Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text("✓", color = Cyan, fontSize = 20.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.width(12.dp)); Text(text, color = TextPrimary, fontSize = 15.sp) } }
 @Composable private fun StatusCard(title: String, subtitle: String, color: Color) { Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) { Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(12.dp).clip(CircleShape).background(color)); Spacer(Modifier.width(14.dp)); Column { Text(title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp)) } } } }
 @Composable private fun SmallInfo(label: String, value: String, modifier: Modifier = Modifier) { Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = modifier) { Column(Modifier.padding(14.dp)) { Text(label, color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text(value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp)) } } }
@@ -396,4 +400,4 @@ private fun NexoraApp() {
 @Composable private fun SettingRow(title: String, subtitle: String, trailing: (@Composable () -> Unit)? = null) { Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, color = TextPrimary, fontSize = 15.sp); Text(subtitle, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }; trailing?.invoke() } }
 @Composable private fun BottomNav(selected: Int, onHome: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) { Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceAround) { NavItem("Home", selected == 0, onHome); NavItem("Usage", selected == 1, onUsage); NavItem("Settings", selected == 2, onSettings) } }
 @Composable private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) { Text(label, color = if (selected) Cyan else TextMuted, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.clickable { onClick() }.padding(10.dp)) }
-@Composable private fun ShieldMark(modifier: Modifier, active: Boolean = false) { Box(modifier.clip(RoundedCornerShape(32.dp)).background(if (active) Green.copy(alpha = .18f) else Violet.copy(alpha = .16f)), contentAlignment = Alignment.Center) { Text("◆", color = if (active) Green else Cyan, fontSize = 52.sp) } }
+@Composable private fun ShieldMark(modifier: Modifier, active: Boolean = false) { Box(modifier.clip(RoundedCornerShape(32.dp)).background(if (active) Green.copy(alpha = .18f) else Violet.copy(alpha = .16f)).padding(18.dp), contentAlignment = Alignment.Center) { androidx.compose.foundation.Image(painter = painterResource(id = R.drawable.nexora_vpn_icon), contentDescription = "Nexora VPN", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) } }
