@@ -328,35 +328,89 @@ private fun PendingScreen(planName: String?, error: String?, onBack: () -> Unit)
 @Composable
 private fun HomeScreen(connection: ConnectionState, hasConfig: Boolean, error: String?, online: Int?, load: Int?, latency: Int?, status: String?, server: String?, plan: String?, expiry: String?, onConnect: () -> Unit, onDisconnect: () -> Unit, onUsage: () -> Unit, onSettings: () -> Unit) {
     AppShell(bottom = { BottomNav(0, {}, onUsage, onSettings) }) {
-        BrandHeader(if (connection == ConnectionState.Connected) "PROTECTED" else "NEXORA VPN", connection == ConnectionState.Connected)
+        HomeHeader(connection == ConnectionState.Connected)
         Spacer(Modifier.height(18.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = CardBlue), shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(if (connection == ConnectionState.Connected) "Connection secure" else if (hasConfig) "Ready when you are" else "Access is pending", color = White, fontSize = 21.sp, fontWeight = FontWeight.Black)
-                        Text(homeSubtitle(connection, hasConfig), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
-                    }
-                    StatusDot(connection, hasConfig)
-                }
-                Spacer(Modifier.height(18.dp))
-                ConnectButton(connection, hasConfig, if (connection == ConnectionState.Connected) onDisconnect else onConnect)
-                Text(if (connection == ConnectionState.Connected) "Tap to disconnect" else "Tap to start your protected session", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-            }
-        }
+        NexoraPowerControl(connection, hasConfig, if (connection == ConnectionState.Connected) onDisconnect else onConnect)
+        Text(homeStateTitle(connection, hasConfig), color = if (connection == ConnectionState.Connected) Lime else Electric, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        Text(homeStateSubtitle(connection, hasConfig), color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 7.dp))
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Label("LIVE NETWORK"); Text("Admin telemetry", color = Muted, fontSize = 11.sp) }
-        Spacer(Modifier.height(9.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            LiveMetric("ONLINE", online?.toString() ?: "—", "people", Electric, Modifier.weight(1f))
-            LiveMetric("LATENCY", latency?.let { "${it}ms" } ?: "—", "response", Purple, Modifier.weight(1f))
-            LiveMetric("NODE", server ?: "—", status ?: "waiting", Lime, Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(10.dp))
-        CapacityCard(load, status)
-        Spacer(Modifier.height(10.dp))
-        PlanCard(plan, expiry, hasConfig)
+        AccessConfigurationCard(connection, hasConfig, online, load, latency, status, server, plan, expiry)
+        if (!error.isNullOrBlank()) ErrorMessage(error)
     }
+}
+
+@Composable
+private fun HomeHeader(connected: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BrandIcon(42.dp)
+            Text("NEXORA", color = White, fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.7.sp, modifier = Modifier.padding(start = 11.dp))
+            Text(" VPN", color = Electric, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(CardBlue).border(1.dp, CardBlue2, CircleShape), contentAlignment = Alignment.Center) {
+            Text("♧", color = if (connected) Lime else White, fontSize = 21.sp)
+        }
+    }
+}
+
+@Composable
+private fun NexoraPowerControl(connection: ConnectionState, hasConfig: Boolean, onClick: () -> Unit) {
+    val active = connection == ConnectionState.Connected
+    val color = when { active -> Lime; connection == ConnectionState.Connecting -> Gold; hasConfig -> Electric; else -> Electric }
+    Box(Modifier.fillMaxWidth().height(245.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(232.dp)) {
+            drawCircle(color = color.copy(alpha = .035f), radius = size.minDimension / 2)
+            drawCircle(color = color.copy(alpha = .11f), radius = size.minDimension / 2 - 7.dp.toPx(), style = Stroke(1.dp.toPx()))
+            drawCircle(color = color.copy(alpha = .27f), radius = size.minDimension / 2 - 18.dp.toPx(), style = Stroke(1.dp.toPx()))
+            drawArc(color = color, startAngle = -72f, sweepAngle = if (connection == ConnectionState.Connecting) 110f else 300f, useCenter = false, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (active) "✓" else "⏻", color = color, fontSize = 58.sp, fontWeight = FontWeight.Light)
+            Text(if (active) "ON" else if (connection == ConnectionState.Connecting) "…" else "", color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        }
+    }
+}
+
+@Composable
+private fun AccessConfigurationCard(connection: ConnectionState, hasConfig: Boolean, online: Int?, load: Int?, latency: Int?, status: String?, server: String?, plan: String?, expiry: String?) {
+    Card(colors = CardDefaults.cardColors(containerColor = CardBlue.copy(alpha = .72f)), shape = RoundedCornerShape(23.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("ACCESS CONFIGURATION", color = Electric, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                Box(Modifier.size(30.dp).clip(CircleShape).background(Electric.copy(alpha = .10f)), contentAlignment = Alignment.Center) { Text("i", color = Electric, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Electric.copy(alpha = .10f)).border(1.dp, Electric.copy(alpha = .35f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) { Text("▤", color = Electric, fontSize = 22.sp) }
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(if (hasConfig) (plan ?: "Nexora plan") else "Server configuration unavailable", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(if (hasConfig) "MANAGED PROFILE CONNECTED" else "NO MANAGED PROFILE CONNECTED", color = if (hasConfig) Lime else Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 5.dp))
+                    Text(if (hasConfig) "Ready for an administrator-approved session." else "Connect stays disabled until a real server configuration is securely available to Nexora.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                ConfigStat("PROFILE", if (hasConfig) (plan ?: "Configured") else "Not configured")
+                ConfigStat("HTTP PING", latency?.let { "${it} ms" } ?: "Not verified")
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(CardBlue2))
+            Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Session time", color = Muted, fontSize = 12.sp)
+                Text(if (connection == ConnectionState.Connected) "Active" else "—", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(CardBlue2))
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                ConfigStat("DOWNLOAD", "—")
+                ConfigStat("UPLOAD", "—")
+            }
+            if (hasConfig) Text("${server ?: "Assigned Nexora node"}  •  ${status ?: "Telemetry available"}${if (expiry != null) "  •  ${expiry.take(10)}" else ""}", color = Muted, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
+        }
+    }
+}
+
+@Composable
+private fun ConfigStat(label: String, value: String) {
+    Column { Text(label, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp); Text(value, color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
 }
 
 @Composable
@@ -465,4 +519,18 @@ private fun NavItem(icon: String, label: String, selected: Boolean, onClick: () 
 @Composable private fun ErrorMessage(text: String) { Text(text, color = Red, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) }
 @Composable private fun inputColors() = OutlinedTextFieldDefaults.colors(focusedBorderColor = Electric, unfocusedBorderColor = CardBlue2, focusedLabelColor = Electric, unfocusedLabelColor = Muted, focusedTextColor = White, unfocusedTextColor = White, cursorColor = Electric)
 
-private fun homeSubtitle(connection: ConnectionState, hasConfig: Boolean) = when { connection == ConnectionState.Connected -> "Traffic is passing through your assigned node"; connection == ConnectionState.Connecting -> "Starting the administrator-assigned tunnel"; hasConfig -> "Your approved plan is ready to connect"; else -> "An administrator must assign your plan first" }
+private fun homeStateTitle(connection: ConnectionState, hasConfig: Boolean) = when {
+    connection == ConnectionState.Connected -> "VPN CONNECTED"
+    connection == ConnectionState.Connecting -> "CONNECTING"
+    connection == ConnectionState.Failed -> "CONNECTION FAILED"
+    hasConfig -> "VPN READY"
+    else -> "VPN UNAVAILABLE"
+}
+
+private fun homeStateSubtitle(connection: ConnectionState, hasConfig: Boolean) = when {
+    connection == ConnectionState.Connected -> "Traffic is passing through your assigned Nexora node"
+    connection == ConnectionState.Connecting -> "Starting the administrator-assigned tunnel"
+    connection == ConnectionState.Failed -> "The secure tunnel could not be started"
+    hasConfig -> "Your approved plan is ready to connect"
+    else -> "No managed server configuration is connected to this build"
+}
